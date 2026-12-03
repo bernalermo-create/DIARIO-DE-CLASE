@@ -17,9 +17,11 @@ En un proyecto de Google Cloud de la cuenta que va a autorizar la conexión:
    `https://bernalermo-create.github.io` a los orígenes autorizados de
    JavaScript. Si vas a probar por localhost, registra también su origen
    exacto, incluido el puerto.
-4. Crea una clave de navegador para Picker. Restringe su uso a esos sitios y
-   a **Google Picker API**. Anota el número de proyecto, el ID del cliente
-   web y la clave de navegador. En Azul, ingrésalos en
+4. Crea una clave de navegador para Picker. Restringe su uso a
+   **Google Picker API** y, en la lista de sitios web, incluye
+   `https://docs.google.com/*` además del sitio del Diario. Si usas la
+   vista previa, registra `http://localhost:8765/*` en la clave.
+   Anota el número de proyecto, el ID del cliente web y la clave de navegador. En Azul, ingrésalos en
    **Google Sheets → Configurar acceso de Google**. El cliente web no
    requiere que pegues un secreto de OAuth.
 

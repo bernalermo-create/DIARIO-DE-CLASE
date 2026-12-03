@@ -15,12 +15,13 @@ var SheetsSettingsView = (function () {
       '</div>' +
       '<p class="text-sm mt-2" id="sheetsStatus" role="status"></p>' +
       '<details id="sheetsSetup" class="mt-3"><summary>Configurar acceso de Google</summary>' +
+        '<p class="text-sm text-muted mt-2">Estos datos se guardan en este navegador y perfil, para esta dirección del Diario.</p>' +
         '<div class="field mt-3"><label class="field-label" for="sheetsClient">ID de cliente OAuth web</label>' +
         '<input class="input" type="text" id="sheetsClient" spellcheck="false" autocomplete="off"></div>' +
         '<div class="field"><label class="field-label" for="sheetsProject">Número de proyecto de Google Cloud</label>' +
         '<input class="input" type="text" id="sheetsProject" inputmode="numeric" autocomplete="off"></div>' +
         '<div class="field"><label class="field-label" for="sheetsKey">Clave de API de navegador para Google Picker</label>' +
-        '<input class="input" type="text" id="sheetsKey" spellcheck="false" autocomplete="off"></div>' +
+        '<input class="input" type="password" id="sheetsKey" spellcheck="false" autocomplete="off"></div>' +
         '<button type="button" class="btn btn-secondary" id="sheetsSave">Guardar configuración</button>' +
       '</details></section>';
   }
@@ -63,8 +64,16 @@ var SheetsSettingsView = (function () {
 
     async function prepareGoogle() {
       ready = false;
-      await GoogleSheetsAccess.load();
-      ready = true;
+      var saved = 'Configuración guardada en este navegador.';
+      status.textContent = saved + ' Cargando Google Picker…';
+      try {
+        await GoogleSheetsAccess.load();
+        ready = true;
+        status.textContent = saved + ' Ya puedes seleccionar la copia de tu hoja.';
+      } catch (err) {
+        status.textContent = saved + ' Google Picker no está disponible. ' +
+          (err.message || 'Revisa la conexión.') + ' Pulsa Guardar configuración para volver a intentar.';
+      }
     }
 
     save.onclick = function () {
@@ -74,15 +83,19 @@ var SheetsSettingsView = (function () {
           projectNumber: get('sheetsProject').value.trim(),
           apiKey: get('sheetsKey').value.trim()
         };
-        if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(next.clientId) ||
-            !/^\d{5,}$/.test(next.projectNumber) || !/^[\w-]{20,}$/.test(next.apiKey)) {
-          throw new Error('Revisa el ID de cliente web, el número de proyecto y la clave de Picker.');
+        if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(next.clientId)) {
+          throw new Error('Revisa el ID de cliente web. Debe terminar en .apps.googleusercontent.com.');
         }
-        await DB.setCfg(CONFIG, next);
+        if (!/^\d{5,}$/.test(next.projectNumber)) throw new Error('El número de proyecto debe contener solo dígitos.');
+        if (!/^[\w-]{20,}$/.test(next.apiKey)) throw new Error('Revisa que hayas pegado la clave de API completa.');
+        try {
+          await DB.setCfg(CONFIG, next);
+        } catch (_) {
+          throw new Error('El navegador no pudo guardar la configuración. Revisa que esté permitido guardar datos del sitio.');
+        }
         GoogleSheetsAccess.clearToken();
         settings = next;
         await prepareGoogle();
-        status.textContent = 'Configuración guardada. Selecciona la copia de tu hoja.';
       });
     };
 
