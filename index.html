@@ -9,7 +9,13 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Diario Clase">
 <title>Diario de Clase · Bitácora docente</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="
+  default-src 'self' data: blob:;
+  script-src 'self' file: https://accounts.google.com/gsi/client https://apis.google.com;
+  style-src 'self' file: 'unsafe-inline' https://accounts.google.com/gsi/style;
+  connect-src https://accounts.google.com/gsi/ https://sheets.googleapis.com;
+  frame-src https://accounts.google.com/gsi/ https://docs.google.com;
+  object-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="stylesheet" href="css/styles.css">
 </head>
 <body data-theme="light" data-accent="blue">
@@ -57,6 +63,9 @@
 <script src="js/services/periods.service.js"></script>
 <script src="js/services/schedule.service.js"></script>
 <script src="js/services/backup.service.js"></script>
+<script src="js/services/google-sheets-access.service.js"></script>
+<script src="js/services/sheets-storage.service.js"></script>
+<script src="js/services/sheets-sync.service.js"></script>
 <script src="js/services/export.service.js"></script>
 <script src="js/services/notifications.service.js"></script>
 <script src="js/services/draft.service.js"></script>
@@ -65,6 +74,7 @@
 <script src="js/views/grupo-detalle.view.js"></script>
 <script src="js/views/clase-form.view.js"></script>
 <script src="js/views/horario.view.js"></script>
+<script src="js/views/sheets-settings.view.js"></script>
 <script src="js/views/config.view.js"></script>
 <script src="js/app.js"></script>
 
