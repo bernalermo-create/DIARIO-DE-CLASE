@@ -9,11 +9,11 @@ var SheetsSettingsView = (function () {
       '<p class="text-sm text-muted">Selecciona primero una copia de tu hoja anterior. Azul lee sus registros y sincroniza en una pestaña propia del archivo.</p>' +
       '<p id="sheetsLink" class="text-sm font-bold mt-3"></p>' +
       '<div class="flex gap-2 mt-3" style="flex-wrap:wrap">' +
-        '<button type="button" class="btn btn-secondary" id="sheetsSelect" disabled>Seleccionar hoja</button>' +
+        '<button type="button" class="btn btn-secondary" id="sheetsSelect" aria-describedby="sheetsStatus">Seleccionar hoja</button>' +
         '<button type="button" class="btn btn-primary" id="sheetsPreview" disabled>Revisar sincronización</button>' +
         '<button type="button" class="btn btn-ghost" id="sheetsDisconnect" hidden>Desvincular</button>' +
       '</div>' +
-      '<p class="text-sm mt-2" id="sheetsStatus" role="status"></p>' +
+      '<p class="text-sm mt-2" id="sheetsStatus" role="status">Comprobando la configuración de Google…</p>' +
       '<details id="sheetsSetup" class="mt-3"><summary>Configurar acceso de Google</summary>' +
         '<p class="text-sm text-muted mt-2">Estos datos se guardan en este navegador y perfil, para esta dirección del Diario.</p>' +
         '<div class="field mt-3"><label class="field-label" for="sheetsClient">ID de cliente OAuth web</label>' +
@@ -36,10 +36,11 @@ var SheetsSettingsView = (function () {
     var [settings, linked] = await Promise.all([DB.getCfg(CONFIG), DB.getCfg(LINK)]);
     var working = false;
     var ready = false;
+    var needsSetup = 'Completa y guarda los tres campos en Configurar acceso de Google.';
 
     function refresh() {
       get('sheetsLink').textContent = linked ? 'Hoja vinculada: ' + linked.name : 'Sin hoja vinculada';
-      select.disabled = working || !ready;
+      select.setAttribute('aria-busy', String(working));
       review.disabled = working || !ready || !linked;
       disconnect.hidden = !linked;
       disconnect.disabled = working;
@@ -72,7 +73,7 @@ var SheetsSettingsView = (function () {
         status.textContent = saved + ' Ya puedes seleccionar la copia de tu hoja.';
       } catch (err) {
         status.textContent = saved + ' Google Picker no está disponible. ' +
-          (err.message || 'Revisa la conexión.') + ' Pulsa Guardar configuración para volver a intentar.';
+          (err.message || 'Revisa la conexión.') + ' Pulsa Seleccionar hoja para reintentar.';
       }
     }
 
@@ -101,9 +102,23 @@ var SheetsSettingsView = (function () {
 
     select.onclick = function () {
       run(async function () {
+        if (!settings) {
+          get('sheetsSetup').open = true;
+          status.textContent = needsSetup;
+          get('sheetsClient').focus();
+          return;
+        }
+        if (!ready) {
+          await prepareGoogle();
+          return;
+        }
+        status.textContent = 'Abriendo la autorización de Google…';
         var token = await GoogleSheetsAccess.token(settings);
         var file = await GoogleSheetsAccess.select(settings, token);
-        if (!file) return;
+        if (!file) {
+          status.textContent = 'Selección cancelada.';
+          return;
+        }
         await DB.setCfg(LINK, file);
         linked = file;
         status.textContent = 'Hoja seleccionada. Revisa los cambios antes de sincronizar.';
@@ -154,6 +169,8 @@ var SheetsSettingsView = (function () {
       get('sheetsProject').value = settings.projectNumber;
       get('sheetsKey').value = settings.apiKey;
       run(prepareGoogle);
+    } else {
+      status.textContent = needsSetup;
     }
     refresh();
   }
