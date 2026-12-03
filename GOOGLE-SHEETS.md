@@ -1,7 +1,7 @@
 # Sincronizar Diario de Clase Azul con Google Sheets
 
-Azul mantiene los registros en el navegador y sincroniza cuando confirmas
-una revisión en **Configuración → Google Sheets**. Usa el permiso
+Azul mantiene los registros en el navegador. El primer enlace se confirma en
+**Configuración → Google Sheets**. Usa el permiso
 [`drive.file`](https://developers.google.com/workspace/sheets/api/scopes)
 para trabajar únicamente con archivos seleccionados en Google Picker.
 
@@ -55,3 +55,19 @@ En un proyecto de Google Cloud de la cuenta que va a autorizar la conexión:
 - Si dos cambios del mismo registro son incompatibles o si una escritura
   concurrente gana la operación, vuelve a revisar antes de confirmar. Los
   respaldos JSON siguen disponibles.
+
+## Sincronización automática
+
+1. Completa primero una sincronización manual en cada navegador para
+   confirmar la hoja y revisar los registros.
+2. En **Configuración → Google Sheets**, activa **Sincronizar automáticamente
+   al guardar clases y al volver al Diario**. El ajuste se guarda para la
+   hoja vinculada en ese navegador.
+3. Si aparece **Autorizar Google** al abrir una sesión nueva o al caducar el
+   acceso, pulsa el botón. Mientras la autorización siga vigente, Azul
+   sincroniza al guardar una clase, al abrir o volver al Diario y al recuperar
+   la conexión a internet.
+
+Las eliminaciones y los conflictos requieren revisión manual. Si estás
+probando este modo, actívalo primero en la vista previa con la copia del
+archivo y comprueba que la clase ficticia llegue una sola vez a la copia.

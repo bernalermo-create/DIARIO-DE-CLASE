@@ -151,12 +151,18 @@ var SheetsSync = (function () {
     }
   }
 
-  async function apply(preview, token) {
+  function safeForAutomatic(preview) {
+    return !preview.initializes && preview.checkpoint?.file === preview.file &&
+      !preview.changes.removeLocal && !preview.changes.removeSheet;
+  }
+
+  async function apply(preview, token, automaticCheck) {
     if (busy) throw new Error('Ya hay una sincronización en curso.');
     busy = true;
     try {
       var current = await prepare(preview.file, token);
       checkPreview(preview, current);
+      if (automaticCheck && (!safeForAutomatic(current) || !await automaticCheck())) return null;
       var writes = current.initializes || current.changes.upload || current.changes.removeSheet;
       if (writes) await SheetsStorage.write(current.file, token, current.remote, current.records);
 
@@ -174,5 +180,5 @@ var SheetsSync = (function () {
     }
   }
 
-  return { preview: prepare, apply: apply };
+  return { preview: prepare, apply: apply, safeForAutomatic: safeForAutomatic };
 })();

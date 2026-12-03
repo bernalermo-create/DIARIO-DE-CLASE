@@ -14,6 +14,9 @@ var SheetsSettingsView = (function () {
         '<button type="button" class="btn btn-ghost" id="sheetsDisconnect" hidden>Desvincular</button>' +
       '</div>' +
       '<p class="text-sm mt-2" id="sheetsStatus" role="status">Comprobando la configuración de Google…</p>' +
+      '<div class="mt-3"><label class="text-sm font-bold"><input type="checkbox" id="sheetsAutomatic" disabled aria-describedby="sheetsAutomaticHint"> ' +
+        'Sincronizar automáticamente al guardar clases y al volver al Diario</label>' +
+        '<p class="text-sm text-muted mt-2" id="sheetsAutomaticHint"></p></div>' +
       '<details id="sheetsSetup" class="mt-3"><summary>Configurar acceso de Google</summary>' +
         '<p class="text-sm text-muted mt-2">Estos datos se guardan en este navegador y perfil, para esta dirección del Diario.</p>' +
         '<div class="field mt-3"><label class="field-label" for="sheetsClient">ID de cliente OAuth web</label>' +
@@ -33,18 +36,27 @@ var SheetsSettingsView = (function () {
     var disconnect = get('sheetsDisconnect');
     var status = get('sheetsStatus');
     var save = get('sheetsSave');
+    var auto = get('sheetsAutomatic');
+    var autoHint = get('sheetsAutomaticHint');
+    var linkLabel = get('sheetsLink');
     var [settings, linked] = await Promise.all([DB.getCfg(CONFIG), DB.getCfg(LINK)]);
+    var automatic = await SheetsAutoSync.setting(linked, settings);
     var working = false;
     var ready = false;
     var needsSetup = 'Completa y guarda los tres campos en Configurar acceso de Google.';
 
     function refresh() {
-      get('sheetsLink').textContent = linked ? 'Hoja vinculada: ' + linked.name : 'Sin hoja vinculada';
+      linkLabel.textContent = linked ? 'Hoja vinculada: ' + linked.name : 'Sin hoja vinculada';
       select.setAttribute('aria-busy', String(working));
       review.disabled = working || !ready || !linked;
       disconnect.hidden = !linked;
       disconnect.disabled = working;
       save.disabled = working;
+      auto.checked = automatic.enabled;
+      auto.disabled = working || !automatic.available;
+      autoHint.textContent = automatic.available ?
+        'Con Google autorizado, Azul envía y recibe cambios. Los borrados y los conflictos se revisan manualmente.' :
+        'Disponible después de la primera sincronización manual con esta hoja.';
     }
 
     async function run(action) {
@@ -96,6 +108,8 @@ var SheetsSettingsView = (function () {
         }
         GoogleSheetsAccess.clearToken();
         settings = next;
+        automatic = await SheetsAutoSync.setting(linked, settings);
+        SheetsAutoSync.changed();
         await prepareGoogle();
       });
     };
@@ -119,13 +133,18 @@ var SheetsSettingsView = (function () {
           status.textContent = 'Selección cancelada.';
           return;
         }
+        if (linked?.id !== file.id) await SheetsAutoSync.setEnabled(linked, settings, false);
         await DB.setCfg(LINK, file);
         linked = file;
+        automatic = await SheetsAutoSync.setting(linked, settings);
+        SheetsAutoSync.changed();
         status.textContent = 'Hoja seleccionada. Revisa los cambios antes de sincronizar.';
       });
     };
 
     review.onclick = function () {
+      if (working) return;
+      var release = SheetsAutoSync.pause();
       run(async function () {
         var token = await GoogleSheetsAccess.token(settings);
         status.textContent = 'Leyendo la hoja y comparando los registros…';
@@ -151,15 +170,29 @@ var SheetsSettingsView = (function () {
         }
         status.textContent = 'Sincronizando…';
         await SheetsSync.apply(preview, token);
+        automatic = await SheetsAutoSync.setting(linked, settings);
+        SheetsAutoSync.changed();
         status.textContent = 'Sincronización completada. ' + counts.download + ' recibidos y ' + counts.upload + ' enviados.';
+      }).finally(release);
+    };
+
+    auto.onchange = function () {
+      var enabled = auto.checked;
+      run(async function () {
+        await SheetsAutoSync.setEnabled(linked, settings, enabled);
+        automatic = await SheetsAutoSync.setting(linked, settings);
+        status.textContent = enabled ? 'Sincronización automática activada para esta hoja.' : 'Sincronización automática desactivada.';
       });
     };
 
     disconnect.onclick = function () {
       run(async function () {
+        await SheetsAutoSync.setEnabled(linked, settings, false);
         await DB.setCfg(LINK, null);
         GoogleSheetsAccess.clearToken();
         linked = null;
+        automatic = await SheetsAutoSync.setting(linked, settings);
+        SheetsAutoSync.changed();
         status.textContent = 'Hoja desvinculada.';
       });
     };

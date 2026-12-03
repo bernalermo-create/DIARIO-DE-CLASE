@@ -54,8 +54,13 @@ var GoogleSheetsAccess = (function () {
     return loaded;
   }
 
+  function activeToken(settings) {
+    return access?.clientId === settings.clientId && access.until > Date.now() ? access.value : null;
+  }
+
   function token(settings) {
-    if (access?.clientId === settings.clientId && access.until > Date.now()) return Promise.resolve(access.value);
+    var active = activeToken(settings);
+    if (active) return Promise.resolve(active);
     var oauth = window.google?.accounts?.oauth2;
     if (!oauth) return Promise.reject(new Error('Google todavía se está cargando. Vuelve a pulsar el botón.'));
     return new Promise(function (resolve, reject) {
@@ -110,7 +115,7 @@ var GoogleSheetsAccess = (function () {
   }
 
   return {
-    load: load, token: token, select: select,
+    load: load, token: token, activeToken: activeToken, select: select,
     clearToken: function () { access = null; }
   };
 })();

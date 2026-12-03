@@ -334,6 +334,18 @@ async function initApp() {
     // 9. Navegar a inicio
     await Router.go('home');
 
+    var syncNotice = document.getElementById('sheetsAutoNotice');
+    var syncStatus = document.getElementById('sheetsAutoStatus');
+    var syncAuthorize = document.getElementById('sheetsAutoAuthorize');
+    syncAuthorize.onclick = SheetsAutoSync.authorize;
+    SheetsAutoSync.start(function (message, authorize) {
+      syncNotice.hidden = !message;
+      syncStatus.textContent = message;
+      syncAuthorize.hidden = !authorize;
+    }, function () {
+      if (Router.currentView === 'home') Router.go('home');
+    });
+
     // 10. Ocultar splash
     var splash = document.getElementById('splashScreen');
     if (splash) splash.remove();
