@@ -1,0 +1,115 @@
+const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm'), path = require('node:path');
+const root=path.join(__dirname,'../js');
+const clone = a=>JSON.parse(JSON.stringify(a));
+let count=0;
+function ok(name) { console.log('OK '+name); count++; }
+const initial=new Map(), storage=()=>initial;
+let reject=()=>false, exported;
+function boot() {
+  const l={getItem:k=>storage().get(k)??null,setItem:(k,v)=>{if(reject(k))throw new Error('Fallo simulado');storage().set(k,String(v));},removeItem:k=>storage().delete(k),get length(){return storage().size},key:i=>Array.from(storage().keys())[i]};
+  const x=vm.createContext({localStorage:l,window:{},crypto:require('node:crypto').webcrypto, console:{log(){},warn(){},error(){}}});
+  for(const f of ['db','utils','services/groups.service','services/classes.service','services/students.service','services/schedule.service','services/periods.service','services/backup.service','services/draft.service']) vm.runInContext(fs.readFileSync(path.join(root,f+'.js'),'utf8'),x,{filename:f});
+  x.Utils.downloadBrowser=(_,v)=>{exported=JSON.parse(v);};
+  return x;
+}
+(async()=>{
+ let x=boot();await x.DB.init();
+ const previousEdition = new Map([
+   ['dcp_grupos', JSON.stringify([{id: 'grupo-anterior', nombre: 'Grupo anterior'}])],
+   ['dcp_cfg_scheduleMode', JSON.stringify('ciclo')],
+   ['dcp_estado_local_v3', JSON.stringify({data: {grupos: []}, prefs: {}})]
+ ]);
+ for (const [key, value] of previousEdition) storage().set(key, value);
+ assert.equal((await x.GroupsService.getAll()).length, 0);
+ assert.equal(await x.DB.getCfg('scheduleMode'), null);
+ assert.equal(x.BackupService.storageInfo().usedBytes, 0);
+ const g=(await x.GroupsService.save({nombre:'901 DEMO',grado:'9'})).record;
+ const h=(await x.GroupsService.save({nombre:'902 DEMO',grado:'9'})).record;
+ const date=x.Utils.today();
+ const data={groupId:g.id,fecha:date,tema:'Biodiversidad',tarea:'Revisar fichas',fechaTarea:date};
+ await x.DB.setCfg('tombstones',[{id:'anterior',tabla:'clases',at:new Date().toISOString()}]);
+ reject=k=>k==='diario_azul_clases';
+ assert.equal((await x.ClassesService.save(data,[h.id])).ok,false);
+ assert.equal((await x.ClassesService.getAll()).length,0);
+ ok('Fallo de escritura no anuncia éxito ni guarda copias parciales');
+ reject=()=>false;
+ assert.equal((await x.ClassesService.save(data,[h.id,h.id,g.id])).copies,1);
+ assert.equal((await x.ClassesService.getAll()).length,2);
+ x=boot();await x.DB.init();
+ assert.equal((await x.ClassesService.getByGroup(g.id)).length,1);
+ assert.equal((await x.ClassesService.getByGroup(h.id)).length,1);
+ assert.equal((await x.ClassesService.getPendingTasks()).length,2);
+ ok('Reintento guarda una clase por grupo y las tareas persisten al reabrir');
+ const student=(await x.StudentsService.add(h.id,'Estudiante DEMO')).record;
+ assert.equal((await x.ScheduleService.save({groupId:h.id,dia:0,horaInicio:'07:00',horaFin:'08:00'})).ok,true);
+ await x.DB.setCfg('scheduleMode','ciclo');
+ await x.DB.setCfg('cycleDays',6);
+ await x.DB.setCfg('pinHash','no incluir en respaldo');
+ assert.equal((await x.BackupService.exportJSON()).ok,true);
+ const complete=clone(exported);
+ assert.equal(complete.estudiantes[0].id,student.id);
+ assert.equal(complete.configAcademica.cycleDays,6);
+ assert(!JSON.stringify(complete).includes('no incluir'));
+ ok('El JSON completo incluye estudiantes y horario, sin PIN');
+ const legacy={version:2,appId:'com.diarioclase.profesional',grupos:[g],clases:[],horario:[]};
+ const pre=await x.BackupService.previewJSON(JSON.stringify(legacy));
+ assert.equal(pre.ok,true); assert.equal(pre.keptGroups,1); assert(pre.preserved.includes('estudiantes'));
+ assert.equal((await x.ClassesService.getAll()).length,2);
+ ok('Vista previa sin escritura avisa de secciones vacías y datos conservados');
+ const before=clone(await x.DB.exportAll()), previousMarkers=clone(await x.DB.getTombstones());
+ reject=k=>k==='diario_azul_estado_local_v3';
+ assert.equal((await x.BackupService.apply(pre)).ok,false);
+ assert.deepEqual(clone(await x.DB.exportAll()),before);
+ assert.deepEqual(clone(await x.DB.getTombstones()),previousMarkers);
+ ok('Fallo de restauración no cambia registros ni marcas antiguas');
+ reject=()=>false;
+ assert.equal((await x.BackupService.apply(pre)).ok,true);
+ assert.equal((await x.StudentsService.getByGroup(h.id)).length,1);
+ assert.equal((await x.ClassesService.getAll()).length,0);
+ ok('Respaldo antiguo conserva estudiantes omitidos y sus grupos');
+ x=boot(); await x.DB.init();
+ assert.equal(await x.DB.restorePrevious(),true);
+ assert.deepEqual(clone(await x.DB.exportAll()),before);
+ ok('Deshacer funciona después de recargar');
+ assert.equal((await x.BackupService.importJSON(JSON.stringify(complete))).ok,true);
+ assert.equal(await x.DB.getCfg('cycleDays'),6);
+ assert.equal((await x.StudentsService.getByGroup(h.id)).length,1);
+ ok('Restauración completa recupera horario, preferencias y estudiantes');
+ for (const invalid of ['{','[]',JSON.stringify({version:3,grupos:[],clases:[]}),JSON.stringify({...complete,clases:[{...complete.clases[0],groupId:'no-existe'}]}), JSON.stringify({...complete,estudiantes:null})]) {
+   assert.equal((await x.BackupService.importJSON(invalid)).ok,false);
+ }
+ assert.equal((await x.StudentsService.getByGroup(h.id)).length,1);
+ ok('Archivos inválidos e incoherentes no modifican datos');
+ const empty={...complete,estudiantes:[]};
+ assert((await x.BackupService.previewJSON(JSON.stringify(empty))).emptied.includes('estudiantes'));
+ assert.equal((await x.BackupService.importJSON(JSON.stringify(empty))).ok,true);
+ assert.equal((await x.StudentsService.getByGroup(h.id)).length,0);
+ assert.equal(await x.DB.restorePrevious(),true);
+ assert.equal((await x.StudentsService.getByGroup(h.id)).length,1);
+ ok('Lista explícitamente vacía se distingue de sección omitida');
+ reject=k=>k==='diario_azul_estado_local_v3';
+ await assert.rejects(x.StudentsService.importNames(h.id,['Reemplazo DEMO'],{replace:true}));
+ assert.equal((await x.StudentsService.getByGroup(h.id))[0].nombre,'Estudiante DEMO');
+ await assert.rejects(x.GroupsService.remove(h.id));
+ assert((await x.GroupsService.getById(h.id)));
+ reject=()=>false;
+ await x.GroupsService.remove(h.id);
+ for(const t of ['clases','estudiantes','horario']) assert.equal((await x.DB.getWhere(t,{groupId:h.id})).length,0);
+ assert.equal(await x.DB.restorePrevious(),true);
+ assert.equal((await x.StudentsService.getByGroup(h.id)).length,1);
+ ok('Lista y eliminación de grupo son indivisibles y el borrado se puede deshacer');
+ const draft={groupId:g.id,fecha:date,tema:'Evolución',tarea:'Revisar',fechaTarea:'2026-11-30',siblings:[h.id],asistenciaLista:['no guardar']};
+ await x.DraftService.save(draft);
+ x=boot();await x.DB.init();
+ assert.equal((await x.DraftService.get()).fechaTarea,draft.fechaTarea);
+ assert.equal((await x.DraftService.get()).siblings[0],h.id);
+ assert.equal((await x.DraftService.get()).asistenciaLista,undefined);
+ await x.BackupService.exportJSON();
+ assert(!JSON.stringify(exported).includes('Evolución'));
+ await x.DraftService.clear();
+ assert.equal(await x.DraftService.get(),null);
+ ok('Borrador conserva fecha y grupos después de reabrir y no sale en el respaldo');
+ for (const [key, value] of previousEdition) assert.equal(storage().get(key), value);
+ ok('Azul usa sus propias claves y conserva los datos de la edición anterior');
+ console.log(count+' pruebas superadas');
+})().catch(e=>{console.error(e);process.exitCode=1});
