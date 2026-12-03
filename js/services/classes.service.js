@@ -17,7 +17,7 @@ var ClassesService = (function () {
       return { ok: true };
     }
     var hasAttendance = Array.isArray(data.asistenciaLista) && data.asistenciaLista.length > 0;
-    if (!data.tema && !data.desarrollo && !hasAttendance)
+    if (!(data.tema || '').trim() && !(data.desarrollo || '').trim() && !hasAttendance)
       return { ok: false, msg: 'Escribe al menos el tema o el desarrollo de la clase.' };
     return { ok: true };
   }
@@ -41,7 +41,7 @@ var ClassesService = (function () {
     /**
      * Guarda (crea o actualiza) un registro de clase.
      */
-    async save(data) {
+    async save(data, siblingIds) {
       var v = validate(data);
       if (!v.ok) return v;
 
@@ -69,8 +69,27 @@ var ClassesService = (function () {
         updatedAt:     now
       };
 
-      await DB.upsert('clases', record);
-      return { ok: true, record: record, isNew: isNew };
+      var copies = [];
+      var targetIds = new Set(data.cancelada ? [] : (siblingIds || []));
+      targetIds.delete(record.groupId);
+      var groups = new Set((await DB.getAll('grupos')).map(function (g) { return g.id; }));
+      if (!groups.has(record.groupId) || Array.from(targetIds).some(function (id) { return !groups.has(id); })) {
+        return { ok: false, msg: 'Uno de los grupos ya no existe. Revisa la selección.' };
+      }
+      targetIds.forEach(function (groupId) {
+        copies.push(Object.assign({}, record, {
+          id: Utils.id(), groupId: groupId, createdAt: now, tareaRevisada: 0,
+          destacado: 0, asistencia: '', asistenciaLista: []
+        }));
+      });
+      try {
+        if (copies.length) await DB.upsertBatch('clases', [record].concat(copies));
+        else await DB.upsert('clases', record);
+      } catch (err) {
+        console.warn('[Clases] No se guardó:', err.name || 'Error');
+        return { ok: false, msg: 'No se guardó la clase. Tu texto sigue aquí. Revisa el almacenamiento del navegador y vuelve a intentar.' };
+      }
+      return { ok: true, record: record, isNew: isNew, copies: copies.length };
     },
 
     /** Última clase REAL (no cancelada) de un grupo, más reciente primero */

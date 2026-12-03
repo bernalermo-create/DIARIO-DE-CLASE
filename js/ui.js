@@ -41,10 +41,16 @@ var Toast = (function () {
 var Modal = (function () {
   'use strict';
   var activeEl = null;
+  var activeDismiss = null;
+  var priorFocus = null;
 
   function close() {
     if (activeEl) { activeEl.remove(); activeEl = null; }
+    var callback=activeDismiss, before=priorFocus;
+    activeDismiss=null; priorFocus=null;
     document.removeEventListener('keydown', escHandler);
+    if (before && before.isConnected) before.focus({preventScroll:true});
+    if (callback) callback();
   }
 
   function escHandler(e) { if (e.key === 'Escape') close(); }
@@ -52,11 +58,16 @@ var Modal = (function () {
   function open(opts) {
     close();
     var actions = opts.actions || [];
+    priorFocus = document.activeElement;
+    activeDismiss = opts.onDismiss || null;
     var ov = document.createElement('div');
     ov.className = 'modal-overlay';
 
     var box = document.createElement('div');
     box.className = 'modal-box';
+    box.setAttribute('role','dialog');
+    box.setAttribute('aria-modal','true');
+    box.setAttribute('aria-label',opts.title || 'Diálogo');
     if (opts.title) {
       var t = document.createElement('div');
       t.className = 'modal-title';
@@ -79,7 +90,7 @@ var Modal = (function () {
         btn.textContent = a.label;
         btn.onclick = function () {
           if (a.onClick) a.onClick();
-          if (a.closeOnClick !== false) close();
+          if (a.closeOnClick !== false && activeEl === ov) close();
         };
         footer.appendChild(btn);
       });
@@ -95,7 +106,7 @@ var Modal = (function () {
     document.addEventListener('keydown', escHandler);
     setTimeout(function () {
       var first = box.querySelector('input, textarea, button');
-      if (first) first.focus();
+      if (first && activeEl === ov) first.focus();
     }, 150);
     return { el: ov, close: close };
   }
@@ -106,6 +117,7 @@ var Modal = (function () {
         title:  opts.title || '¿Confirmar?',
         content: '<p class="text-muted" style="font-size:14px;line-height:1.5">' + Utils.esc(opts.message) + '</p>',
         closeOnBackdrop: false,
+        onDismiss: function(){ resolve(false); },
         actions: [
           { label: 'Cancelar', variant: 'ghost',   closeOnClick: true, onClick: function () { resolve(false); } },
           { label: opts.confirmLabel || 'Confirmar',

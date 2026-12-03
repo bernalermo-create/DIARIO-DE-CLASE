@@ -202,7 +202,7 @@ var GruposView = (function () {
 
               Modal.close();
               Toast.success(existing ? 'Grupo actualizado.' : 'Grupo creado.');
-              SheetsSyncService.pushInBackground();
+
               if (onSave) onSave(res.record);
             }
           }
@@ -271,14 +271,15 @@ var GruposView = (function () {
         e.stopPropagation();
         var ok = await Modal.confirm({
           title: 'Eliminar grupo',
-          message: '¿Eliminar este grupo y TODAS sus clases registradas? Esta acción no se puede deshacer.',
+          message: '¿Eliminar este grupo, sus clases, horario y estudiantes? Puedes recuperar la última copia desde Configuración.',
           confirmLabel: 'Eliminar todo',
           danger: true
         });
         if (!ok) return;
-        await GroupsService.remove(btn.dataset.delGid);
+        try { await GroupsService.remove(btn.dataset.delGid); }
+        catch (_) { Toast.error('No se pudo eliminar el grupo; los datos siguen intactos.'); return; }
         Toast.success('Grupo eliminado.');
-        SheetsSyncService.pushInBackground();
+
         var gs = await GroupsService.enrichGroups(await GroupsService.getAll());
         _draw(container, gs);
       };

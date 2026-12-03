@@ -15,7 +15,12 @@ var ClaseFormView = (function () {
       var existing   = editId ? await ClassesService.getById(editId) : null;
       var copySource = (!existing && params.copyFrom) ? await ClassesService.getById(params.copyFrom) : null;
 
-      var d = existing || {
+      var latestDraft = !editId ? await DraftService.get() : null;
+      var resuming = !!(params.resumeDraft && latestDraft);
+      var canWriteDraft = !editId && (!latestDraft || resuming);
+      var draftSlotWarning = false;
+      var wroteDraft = resuming;
+      var d = existing || (resuming ? latestDraft : null) || {
         groupId: preGroupId || (copySource ? copySource.groupId : ''),
         fecha: Utils.today(),
         periodo: copySource ? (copySource.periodo || '') : '',
@@ -41,29 +46,35 @@ var ClaseFormView = (function () {
 
       // Botón para usar última clase como plantilla (solo en nuevas clases)
       var lastClassBtn = '';
-      if (!editId && !copySource && d.groupId) {
+      if (!editId && !copySource) {
         lastClassBtn =
           '<button type="button" class="btn btn-sm btn-secondary" id="fcUseLast" style="margin-bottom:12px;width:100%">' +
-            '📋 Usar última clase de este grupo como plantilla' +
+            'Usar última clase como plantilla' +
           '</button>';
       }
 
       container.innerHTML =
-        '<div class="page-header">' +
-          '<h1 class="page-title">' + (editId ? 'Editar clase' : (copySource ? '📋 Copiar tarea' : 'Registrar clase')) + '</h1>' +
-          '<button class="btn btn-secondary btn-sm" id="fcCancel">Cancelar</button>' +
+        '<div class="page-header desk-form-header"><div><p class="desk-kicker">BITÁCORA · REGISTRO</p>' +
+          '<h1 class="page-title">' + (editId ? 'Editar clase' : (copySource ? '📋 Copiar tarea' : 'Registrar clase')) + '</h1><p class="page-subtitle">Anota lo trabajado y deja lista la próxima tarea.</p></div>' +
+          '<button class="btn btn-secondary btn-sm" id="fcCancel">Salir del formulario</button>' +
         '</div>' +
 
         (copySource ? '<div class="card" style="padding:10px 14px;margin-bottom:12px;border-left:3px solid var(--accent)"><p class="text-sm" style="margin:0">Copiando tema/tarea de la clase del ' + Utils.esc(copySource.fecha) + '. Ajusta lo que necesites.</p></div>' : '') +
 
-        lastClassBtn +
-
-        '<div class="card">' +
+        (!editId ? '<div class="desk-draft-callout desk-form-draft"><div class="desk-metric-icon mint">' + DeskIcon('pencil') +
+          '</div><div><strong id="fcDraftStatus" role="status">' + (resuming ? 'Borrador recuperado' :
+            (latestDraft ? 'Tu borrador anterior se conserva' : 'Borrador automático')) + '</strong><p id="fcDraftHint">' +
+              (latestDraft && !resuming ? 'Puedes continuar el anterior o registrar esta clase aparte.' : 'Se guarda en este navegador mientras escribes.') +
+            '</p></div>' +
+            (latestDraft && !resuming ? '<button class="btn btn-secondary btn-sm" id="fcResume">Continuar anterior</button>' : '') +
+            (resuming ? '<button class="btn btn-secondary btn-sm" id="fcDiscard">Descartar borrador</button>' : '') +
+            '</div>' : '') +
+        '<div class="card desk-form-card">' +
 
           /* Grupo + Fecha */
           '<div class="form-row">' +
             '<div class="field">' +
-              '<label class="field-label">Grupo <span class="field-req">*</span></label>' +
+              '<label class="field-label" for="fcGroup">Grupo <span class="field-req">*</span></label>' +
               '<select class="select" id="fcGroup">' +
                 '<option value="">Seleccionar grupo…</option>' +
                 grupos.map(function (g) {
@@ -73,7 +84,7 @@ var ClaseFormView = (function () {
               '</select>' +
             '</div>' +
             '<div class="field">' +
-              '<label class="field-label">Fecha <span class="field-req">*</span></label>' +
+              '<label class="field-label" for="fcFecha">Fecha <span class="field-req">*</span></label>' +
               '<input class="input" type="date" id="fcFecha" value="' + Utils.esc(d.fecha) + '">' +
             '</div>' +
           '</div>' +
@@ -85,13 +96,14 @@ var ClaseFormView = (function () {
             '<div id="fcSiblingsList" class="flex gap-2" style="flex-wrap:wrap"></div>' +
           '</div>' +
 
+          lastClassBtn +
           /* No hubo clase */
           '<label class="mt-3" style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer;font-weight:600;padding:10px 12px;background:var(--bg);border-radius:var(--r-sm)">' +
             '<input type="checkbox" id="fcCancelada"' + (+d.cancelada ? ' checked' : '') + '>' +
             '❌ No hubo clase este día' +
           '</label>' +
           '<div id="fcMotivoWrap" style="display:' + (+d.cancelada ? '' : 'none') + ';margin-top:10px">' +
-            '<label class="field-label">Motivo <span class="field-req">*</span></label>' +
+            '<label class="field-label" for="fcMotivo">Motivo <span class="field-req">*</span></label>' +
             '<select class="select" id="fcMotivo">' +
               '<option value="">Seleccionar…</option>' +
               ['Día festivo / feriado', 'Reunión de docentes', 'Actividad institucional', 'Paro / huelga', 'Incapacidad médica', 'Suspensión de clases', 'Permiso / diligencia personal', 'Otro'].map(function (m) {
@@ -103,19 +115,19 @@ var ClaseFormView = (function () {
           '<div id="fcContentSection" style="display:' + (+d.cancelada ? 'none' : '') + '">' +
 
             '<div class="field mt-3">' +
-              '<label class="field-label">Tema de la clase</label>' +
+              '<label class="field-label" for="fcTema">Tema de la clase</label>' +
               '<input class="input" type="text" id="fcTema" inputmode="text" autocomplete="off" placeholder="Ej: Ecuaciones de primer grado" value="' + Utils.esc(d.tema) + '">' +
             '</div>' +
             '<div class="field">' +
-              '<label class="field-label">Desarrollo <span class="field-req">*</span></label>' +
+              '<label class="field-label" for="fcDesarrollo">Desarrollo</label>' +
               '<textarea class="textarea" id="fcDesarrollo" rows="4" placeholder="¿Qué se hizo durante la clase?">' + Utils.esc(d.desarrollo) + '</textarea>' +
             '</div>' +
             '<div class="field">' +
-              '<label class="field-label">Tarea (opcional)</label>' +
+              '<label class="field-label" for="fcTarea">Tarea (opcional)</label>' +
               '<textarea class="textarea" id="fcTarea" rows="2" placeholder="Describe la tarea o actividad para casa…">' + Utils.esc(d.tarea) + '</textarea>' +
             '</div>' +
             '<div class="field" id="fcFechaEntregaWrap" style="' + (d.tarea ? '' : 'display:none') + '">' +
-              '<label class="field-label">Fecha de entrega</label>' +
+              '<label class="field-label" for="fcFechaTarea">Fecha de entrega</label>' +
               '<input class="input" type="date" id="fcFechaTarea" value="' + Utils.esc(d.fechaTarea) + '">' +
             '</div>' +
             (existing ?
@@ -128,7 +140,7 @@ var ClaseFormView = (function () {
             '<button type="button" class="btn btn-sm btn-ghost mt-2" id="fcToggleMore" style="padding-left:0">▾ Más opciones</button>' +
             '<div id="fcMoreWrap" style="display:none">' +
               '<div class="field">' +
-                '<label class="field-label">Observaciones</label>' +
+                '<label class="field-label" for="fcObs">Observaciones</label>' +
                 '<textarea class="textarea" id="fcObs" rows="2" placeholder="Notas adicionales, aspectos a mejorar…">' + Utils.esc(d.observaciones) + '</textarea>' +
               '</div>' +
               '<label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer">' +
@@ -141,7 +153,7 @@ var ClaseFormView = (function () {
 
         '</div>' +
         '<div class="form-bottom-spacer"></div>' +
-        '<div class="sticky-save-bar">' +
+        '<div class="sticky-save-bar desk-save">' +
           '<button class="btn btn-primary btn-block" id="fcSave" style="min-height:52px;font-size:16px">💾 Guardar</button>' +
         '</div>';
 
@@ -149,7 +161,7 @@ var ClaseFormView = (function () {
       var fechaEl        = document.getElementById('fcFecha');
       var periodoEl      = document.getElementById('fcPeriodo');
       var periodoLabelEl = document.getElementById('fcPeriodoLabel');
-      var periodoIsAuto  = !d.periodo;
+      var periodoIsAuto  = !existing || !d.periodo;
       async function autoFillPeriodo() {
         if (periodoIsAuto) {
           var p = await PeriodsService.getPeriodForDate(fechaEl.value);
@@ -157,7 +169,7 @@ var ClaseFormView = (function () {
         }
         periodoLabelEl.textContent = periodoEl.value ? '📅 Periodo: ' + periodoEl.value : '📅 Periodo: sin definir para esta fecha';
       }
-      fechaEl.addEventListener('change', autoFillPeriodo);
+      fechaEl.addEventListener('change', function(){ periodoIsAuto=true; autoFillPeriodo(); });
       autoFillPeriodo();
 
       /* ── Más opciones ── */
@@ -195,19 +207,24 @@ var ClaseFormView = (function () {
       var siblingsWrapEl = document.getElementById('fcSiblingsWrap');
       var siblingsListEl = document.getElementById('fcSiblingsList');
 
+      var nextSiblingSelection = resuming ? (latestDraft.siblings || []) : [];
       async function refreshSiblings() {
         var gid = groupSelEl.value;
+        var selected = nextSiblingSelection;
+        nextSiblingSelection = [];
         siblingsListEl.innerHTML = '';
         if (!gid || canceladaEl.checked) { siblingsWrapEl.style.display = 'none'; return; }
         var siblings = await GroupsService.getSiblingsByGrade(gid);
+        if (!groupSelEl.isConnected || gid !== groupSelEl.value || canceladaEl.checked) return;
         if (!siblings.length) { siblingsWrapEl.style.display = 'none'; return; }
         siblingsWrapEl.style.display = '';
         siblingsListEl.innerHTML = siblings.map(function (s) {
           return '<label style="display:flex;align-items:center;gap:6px;font-size:13px;border:1px solid var(--border);padding:6px 10px;border-radius:var(--r-sm);cursor:pointer">' +
-            '<input type="checkbox" class="fcSiblingChk" value="' + s.id + '"> ' +
+            '<input type="checkbox" class="fcSiblingChk" value="' + Utils.esc(s.id) + '"' + (selected.includes(s.id) ? ' checked' : '') + '> ' +
             Utils.esc(s.nombre + (s.asignatura ? ' — ' + s.asignatura : '')) +
           '</label>';
         }).join('');
+        siblingsListEl.querySelectorAll('input').forEach(function(el){el.addEventListener('change',saveDraft);});
       }
       groupSelEl.addEventListener('change', refreshSiblings);
       refreshSiblings();
@@ -233,21 +250,15 @@ var ClaseFormView = (function () {
           if (lastReal.tarea) {
             document.getElementById('fcFechaEntregaWrap').style.display = '';
           }
+          saveDraft();
           Toast.success('Plantilla cargada. Ajusta lo que necesites.');
           // Enfocar el campo de desarrollo para editar rápido
           document.getElementById('fcDesarrollo').focus();
         };
       }
 
-      /* ── Cancelar ── */
-      document.getElementById('fcCancel').onclick = function () {
-        if (preGroupId) Router.go('grupo', { groupId: preGroupId });
-        else Router.go('home');
-      };
-
-      /* ── Guardar ── */
-      document.getElementById('fcSave').onclick = async function () {
-        var saveData = {
+      function readForm() {
+        return {
           id:            editId || undefined,
           groupId:       document.getElementById('fcGroup').value,
           fecha:         document.getElementById('fcFecha').value,
@@ -261,40 +272,93 @@ var ClaseFormView = (function () {
           destacado:     document.getElementById('fcDestacado') ? (document.getElementById('fcDestacado').checked ? 1 : 0) : 0,
           cancelada:     canceladaEl.checked ? 1 : 0,
           motivo:        document.getElementById('fcMotivo') ? document.getElementById('fcMotivo').value : '',
+          asistencia:    existing ? existing.asistencia : '',
+          asistenciaLista: existing ? existing.asistenciaLista : [],
           createdAt:     existing ? existing.createdAt : undefined
         };
-
-        var res = await ClassesService.save(saveData);
-        if (!res.ok) { Toast.error(res.msg); return; }
-
-        // Duplicar a grupos hermanos
-        var checkedSiblings = Array.from(document.querySelectorAll('.fcSiblingChk:checked')).map(function (c) { return c.value; });
-        var dupCount = 0;
-        if (checkedSiblings.length) {
-          var created = await ClassesService.duplicateToGroups(res.record, checkedSiblings);
-          dupCount = created.length;
+      }
+      function selectedSiblings() {
+        return Array.from(siblingsListEl.querySelectorAll('.fcSiblingChk:checked')).map(function(c){return c.value;});
+      }
+      async function saveDraft() {
+        if (!canWriteDraft || !groupSelEl.isConnected) return;
+        var data=readForm();
+        var hasText=[data.tema,data.desarrollo,data.tarea,data.observaciones,data.motivo].some(function(v){return v.trim();});
+        if (!hasText && !wroteDraft) return;
+        data.siblings=selectedSiblings();
+        try {
+          if(hasText) { await DraftService.save(data); wroteDraft=true; }
+          else { await DraftService.clear(); wroteDraft=false; }
+          var status=container.querySelector('#fcDraftStatus');
+          if(status && groupSelEl.isConnected) status.textContent=hasText ? 'Borrador guardado' : 'Borrador automático';
+          draftSlotWarning=false;
+        } catch (_) {
+          var hint=container.querySelector('#fcDraftHint');
+          if(hint && groupSelEl.isConnected) hint.textContent='No se pudo guardar el borrador. No cierres antes de copiar tu texto.';
+          draftSlotWarning=true;
         }
-
-        // Notificación de tarea
-        if (res.record.tarea && res.record.fechaTarea) {
-          var grp = await GroupsService.getById(res.record.groupId);
-          if (grp) await NotificationsService.scheduleTaskReminder(res.record, grp.nombre);
-        }
-
-        Toast.success(
-          (editId ? 'Clase actualizada.' : (saveData.cancelada ? 'Ausencia registrada.' : '¡Clase registrada!')) +
-          (dupCount ? ' Duplicada a ' + dupCount + ' ' + Utils.plural(dupCount, 'grupo') + '.' : '')
-        );
-        SheetsSyncService.pushInBackground();
-
-        // Volver al grupo o a inicio
-        if (saveData.groupId) Router.go('grupo', { groupId: saveData.groupId });
+      }
+      if (canWriteDraft) {
+        ['fcGroup','fcFecha','fcTema','fcDesarrollo','fcTarea','fcFechaTarea','fcObs','fcMotivo','fcCancelada','fcDestacado'].forEach(function(id){
+          var el=container.querySelector('#'+id);
+          if(el) el.addEventListener(el.tagName==='SELECT' || el.type==='date' || el.type==='checkbox' ? 'change' : 'input',saveDraft);
+        });
+      }
+      var resumeBtn=container.querySelector('#fcResume');
+      if(resumeBtn) resumeBtn.onclick=async function(){
+        var data=readForm();
+        if ([data.tema,data.desarrollo,data.tarea,data.observaciones,data.motivo].some(function(v){return v.trim();}) &&
+            !await Modal.confirm({title:'Continuar borrador anterior',message:'Se perderá lo que escribiste en este formulario nuevo.',confirmLabel:'Continuar'})) return;
+        Router.go('nueva-clase',{resumeDraft:true});
+      };
+      var discardBtn=container.querySelector('#fcDiscard');
+      if(discardBtn) discardBtn.onclick=async function(){
+        if (!await Modal.confirm({title:'Descartar borrador',message:'Se eliminará el texto que no has registrado.',confirmLabel:'Descartar',danger:true})) return;
+        try { await DraftService.clear(); await Router.go('home'); }
+        catch (_) { Toast.error('No se pudo eliminar el borrador.'); }
+      };
+      document.getElementById('fcCancel').onclick = async function () {
+        var data=readForm();
+        var hasText=[data.tema,data.desarrollo,data.tarea,data.observaciones,data.motivo].some(function(v){return v.trim();});
+        var changed=existing && Object.keys(data).some(function(k){
+          return !['asistenciaLista','createdAt','periodo'].includes(k) && String(data[k] || '')!==String(existing[k] || '');
+        });
+        if ((changed || (hasText && (!canWriteDraft || draftSlotWarning))) &&
+            !await Modal.confirm({title:'Salir del formulario',message:'Hay cambios que no se han guardado. ¿Quieres salir?',confirmLabel:'Salir'})) return;
+        if (preGroupId) Router.go('grupo', { groupId: preGroupId });
         else Router.go('home');
+      };
+
+      var saveBtn = document.getElementById('fcSave');
+      saveBtn.onclick = async function () {
+        if (saveBtn.disabled) return;
+        saveBtn.disabled = true;
+        var stored=false;
+        try {
+          var saveData=readForm();
+          var res = await ClassesService.save(saveData, selectedSiblings());
+          if (!res.ok) { Toast.error(res.msg); return; }
+          stored=true;
+          if (canWriteDraft) {
+            try { await DraftService.clear(); }
+            catch (_) { Toast.warning('La clase se guardó. No se pudo limpiar el borrador.'); }
+          }
+          if (res.record.tarea && res.record.fechaTarea) {
+            GroupsService.getById(res.record.groupId).then(function (grp) {
+              if (grp) return NotificationsService.scheduleTaskReminder(res.record, grp.nombre);
+            }).catch(function () {});
+          }
+          Toast.success((editId ? 'Clase actualizada.' : (saveData.cancelada ? 'Novedad registrada.' : 'Clase registrada.')) +
+            (res.copies ? ' También guardada en ' + res.copies + ' ' + Utils.plural(res.copies,'grupo') + '.' : ''));
+          await Router.go('grupo', {groupId:saveData.groupId});
+        } catch (_) {
+          Toast.error(stored ? 'La clase se guardó, pero no se pudo abrir el grupo.' : 'No se pudo guardar. Revisa el formulario antes de reintentar.');
+        } finally { saveBtn.disabled = false; }
       };
 
       // Enfocar automáticamente el campo más útil al abrir (especialmente en móvil)
       setTimeout(function () {
-        if (editId || copySource) return;
+        if (editId || copySource || resuming || !groupSelEl.isConnected || window.matchMedia('(max-width: 768px)').matches) return;
         var temaEl = document.getElementById('fcTema');
         var desEl  = document.getElementById('fcDesarrollo');
         if (temaEl && !temaEl.value) {

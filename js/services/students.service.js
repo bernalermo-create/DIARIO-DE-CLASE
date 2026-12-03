@@ -42,8 +42,9 @@ var StudentsService = (function () {
     },
 
     async removeAllByGroup(groupId) {
-      var rows = await this.getByGroup(groupId);
-      for (var i = 0; i < rows.length; i++) await DB.remove('estudiantes', rows[i].id);
+      await DB.updateLocal(function (state) {
+        state.data.estudiantes = state.data.estudiantes.filter(function(r) { return r.groupId !== groupId; });
+      }, true);
     },
 
     /**
@@ -67,20 +68,21 @@ var StudentsService = (function () {
      */
     async importNames(groupId, names, options) {
       options = options || {};
-      if (options.replace) await this.removeAllByGroup(groupId);
-      var existingCount = options.replace ? 0 : (await this.getByGroup(groupId)).length;
       var created = [];
-      for (var i = 0; i < names.length; i++) {
-        var n = (names[i] || '').toString().trim();
-        if (!n) continue;
-        var record = {
-          id: Utils.id(), groupId: groupId, nombre: n,
-          numero: existingCount + created.length + 1,
-          createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
-        };
-        await DB.upsert('estudiantes', record);
-        created.push(record);
-      }
+      var cleaned = (names || []).map(function (n) { return String(n || '').trim(); }).filter(Boolean);
+      if (!cleaned.length) return created;
+      await DB.updateLocal(function (state) {
+        if (!state.data.grupos.some(function (g) { return g.id === groupId; })) throw new Error('No existe el grupo.');
+        var all = state.data.estudiantes;
+        var base = options.replace ? 0 : all.reduce(function (max, r) {
+          return r.groupId === groupId ? Math.max(max, +r.numero || 0) : max;
+        }, 0);
+        var now = new Date().toISOString();
+        created = cleaned.map(function (n, i) {
+          return { id:Utils.id(), groupId:groupId, nombre:n, numero:base + i + 1, createdAt:now, updatedAt:now };
+        });
+        state.data.estudiantes = (options.replace ? all.filter(function(r) { return r.groupId !== groupId; }) : all).concat(created);
+      }, !!options.replace);
       return created;
     },
 
@@ -90,7 +92,7 @@ var StudentsService = (function () {
      */
     async parseNamesFromFile(file) {
       if (typeof XLSX === 'undefined') {
-        throw new Error('No se pudo cargar el lector de Excel. Verifica tu conexión a internet e intenta de nuevo.');
+        throw new Error('No se pudo cargar el lector de Excel. Vuelve a extraer el archivo ZIP completo.');
       }
       var buffer = await file.arrayBuffer();
       var wb = XLSX.read(buffer, { type: 'array' });

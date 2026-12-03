@@ -50,17 +50,12 @@ var GroupsService = (function () {
      * Elimina un grupo y todas sus clases y bloques de horario asociados.
      */
     async remove(id) {
-      // Eliminar clases del grupo
-      var clases = await DB.getWhere('clases', { groupId: id });
-      for (var c of clases) await DB.remove('clases', c.id);
-      // Eliminar bloques de horario del grupo
-      var bloques = await DB.getWhere('horario', { groupId: id });
-      for (var b of bloques) await DB.remove('horario', b.id);
-      // Eliminar estudiantes del grupo
-      var alumnos = await DB.getWhere('estudiantes', { groupId: id });
-      for (var s of alumnos) await DB.remove('estudiantes', s.id);
-      // Eliminar el grupo
-      await DB.remove('grupos', id);
+      await DB.updateLocal(function (state) {
+        state.data.grupos = state.data.grupos.filter(function (r) { return r.id !== id; });
+        ['clases', 'horario', 'estudiantes'].forEach(function (t) {
+          state.data[t] = state.data[t].filter(function (r) { return r.groupId !== id; });
+        });
+      }, true);
       return true;
     },
 

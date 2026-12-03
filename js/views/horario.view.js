@@ -97,7 +97,7 @@ var HorarioView = (function () {
           btn.onclick = async function () {
             await ScheduleService.remove(btn.dataset.delBlock);
             Toast.success('Bloque eliminado.');
-            SheetsSyncService.pushInBackground();
+
             draw();
           };
         });
@@ -210,7 +210,7 @@ var HorarioView = (function () {
         rec.dia = +col.dataset.dia;
         return ScheduleService.save(rec).then(function () {
           Toast.success('Bloque movido.');
-          SheetsSyncService.pushInBackground();
+
           redraw();
         });
       });
@@ -354,7 +354,7 @@ var HorarioView = (function () {
             if (!res.ok) { Toast.error(res.msg); return; }
             Modal.close();
             Toast.success(existing ? 'Bloque actualizado.' : 'Bloque agregado.');
-            SheetsSyncService.pushInBackground();
+
             if (onSave) onSave();
           }
         }

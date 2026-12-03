@@ -14,7 +14,9 @@ var Router = (function () {
   var _fab        = null;
 
   var VIEWS = {
-    'home':       HomeView,
+    'home':       DeskViews.home,
+    'tareas':     DeskViews.tasks,
+    'bitacora':   DeskViews.journal,
     'grupos':     GruposView,
     'grupo':      GrupoDetalleView,
     'nueva-clase':ClaseFormView,
@@ -23,18 +25,20 @@ var Router = (function () {
   };
 
   var NAV_ITEMS = [
-    { id: 'home',     label: 'Inicio',        emoji: '🏠' },
-    { id: 'grupos',   label: 'Mis grupos',    emoji: '🏫' },
-    { id: 'horario',  label: 'Horario',       emoji: '📅' },
-    { id: 'config',   label: 'Configuración', emoji: '⚙️' }
+    { id:'home', label:'Hoy', icon:'home' },
+    { id:'grupos', label:'Mis grupos', short:'Grupos', icon:'groups' },
+    { id:'horario', label:'Horario', icon:'calendar' },
+    { id:'bitacora', label:'Bitácora', icon:'book' },
+    { id:'tareas', label:'Tareas', icon:'check' },
+    { id:'config', label:'Configuración', short:'Ajustes', icon:'settings' }
   ];
 
   function _updateNav(viewId) {
     document.querySelectorAll('.nav-item, .bottom-nav-item').forEach(function (el) {
       var v = el.dataset.view;
-      el.classList.toggle('active',
-        v === viewId || (viewId === 'grupo' && v === 'grupos') ||
-        (viewId === 'nueva-clase' && v === 'grupos'));
+      var active = v === viewId || (viewId === 'grupo' && v === 'grupos');
+      el.classList.toggle('active',active);
+      if(active) el.setAttribute('aria-current','page'); else el.removeAttribute('aria-current');
     });
   }
 
@@ -42,7 +46,9 @@ var Router = (function () {
     var titleEl = document.getElementById('topbarTitle');
     if (!titleEl) return;
     var titles = {
-      'home':       'Inicio',
+      'home':       'Hoy',
+      'tareas':     'Tareas',
+      'bitacora':   'Bitácora',
       'grupos':     'Mis grupos',
       'horario':    'Horario',
       'config':     'Configuración',
@@ -62,11 +68,11 @@ var Router = (function () {
   return {
     get currentView() { return _current; },
 
-    async go(viewId, params) {
+    async go(viewId, params, walkingBack) {
       if (!VIEWS[viewId]) { console.warn('[Router] Vista desconocida:', viewId); return; }
 
       // Guardar historial para el botón Atrás
-      if (_current !== viewId) _history.push({ view: _current, params: _params });
+      if (!walkingBack && _current !== viewId) { _history.push({ view:_current, params:_params }); if (_history.length > 45) _history.shift(); }
       _current = viewId;
       _params  = params || null;
 
@@ -77,6 +83,7 @@ var Router = (function () {
       document.getElementById('appShell').classList.remove('mobile-open');
       // Scroll al tope
       _container.scrollTop = 0;
+      _container.dataset.screen = viewId;
 
       _hideFab();
       _updateNav(viewId);
@@ -85,18 +92,19 @@ var Router = (function () {
       try {
         await VIEWS[viewId].render(_container, params);
       } catch (err) {
+        if (_current !== viewId) return;
         _container.innerHTML =
           '<div class="card" style="border-left:3px solid var(--danger);padding:20px;margin-top:16px">' +
           '<p class="font-bold" style="color:var(--danger)">Error al cargar la vista</p>' +
           '<pre style="font-size:11px;margin-top:8px;white-space:pre-wrap;overflow:auto">' +
-          Utils.esc(err.stack || err.message || String(err)) + '</pre></div>';
+          Utils.esc(err.message || String(err)) + '</pre></div>';
         console.error('[Router]', err);
       }
     },
 
     back() {
       var prev = _history.pop();
-      if (prev) this.go(prev.view, prev.params);
+      if (prev) this.go(prev.view, prev.params, true);
       else this.go('home');
     },
 
@@ -110,19 +118,19 @@ var Router = (function () {
       if (!el) return;
       el.innerHTML =
         '<div class="sidebar-brand">' +
-          '<div class="sidebar-brand-mark">D</div>' +
-          '<span class="sidebar-brand-text">Diario de Clase</span>' +
+          '<div class="sidebar-brand-mark">' + DeskIcon('book') + '</div>' +
+          '<span class="sidebar-brand-text"><strong>Diario de Clase</strong><small>Bitácora docente</small></span>' +
         '</div>' +
-        '<nav class="sidebar-nav">' +
+        '<nav class="sidebar-nav" aria-label="Navegación principal"><p class="desk-nav-label">TU ESPACIO</p>' +
           NAV_ITEMS.map(function (n) {
-            return '<a href="#" class="nav-item" data-view="' + n.id + '">' +
-              '<span class="nav-emoji">' + n.emoji + '</span>' +
+            return '<a href="#" class="nav-item" data-view="' + n.id + '" aria-label="' + n.label + '" title="' + n.label + '">' +
+              '<span class="nav-emoji">' + DeskIcon(n.icon) + '</span>' +
               '<span class="nav-item-label">' + n.label + '</span>' +
             '</a>';
           }).join('') +
         '</nav>' +
-        '<div class="sidebar-footer">' +
-          '<button class="sidebar-toggle" id="collapseBtn" title="Colapsar menú">◀</button>' +
+        '<div class="sidebar-footer"><span class="desk-side-local"><i></i> Edición local</span>' +
+          '<button class="sidebar-toggle" id="collapseBtn" aria-label="Contraer o expandir menú" title="Colapsar menú">◀</button>' +
         '</div>';
 
       el.querySelectorAll('.nav-item').forEach(function (link) {
@@ -145,8 +153,8 @@ var Router = (function () {
       if (!el) return;
       el.innerHTML = NAV_ITEMS.map(function (n) {
         return '<a href="#" class="bottom-nav-item" data-view="' + n.id + '">' +
-          '<span class="bottom-nav-emoji">' + n.emoji + '</span>' +
-          '<span class="bottom-nav-label">' + n.label.replace('Configuración', 'Config') + '</span>' +
+          '<span class="bottom-nav-emoji">' + DeskIcon(n.icon) + '</span>' +
+          '<span class="bottom-nav-label">' + (n.short || n.label) + '</span>' +
         '</a>';
       }).join('');
       el.querySelectorAll('.bottom-nav-item').forEach(function (link) {
@@ -164,12 +172,12 @@ var Router = (function () {
         '<div class="topbar-left">' +
           '<button class="icon-btn" id="mobileMenuBtn" style="display:none" aria-label="Menú">☰</button>' +
           '<button class="icon-btn" id="topbarBack" style="display:none" aria-label="Volver">‹</button>' +
-          '<span id="topbarTitle" class="topbar-title">Inicio</span>' +
+          '<span id="topbarTitle" class="topbar-title">Hoy</span>' +
         '</div>' +
         '<div class="topbar-right">' +
           '<div id="liveClock" class="live-clock">--:--:-- --</div>' +
           '<button class="icon-btn" id="themeBtn" title="Cambiar tema">🌙</button>' +
-          '<button class="btn btn-primary btn-sm" id="topbarNewBtn">+ Clase</button>' +
+          '<button class="btn btn-primary btn-sm" id="topbarNewBtn">' + DeskIcon('plus') + ' Clase</button>' +
         '</div>';
 
       document.getElementById('topbarBack').onclick = function () { Router.back(); };
@@ -280,66 +288,6 @@ async function checkPin() {
   });
 }
 
-/* ── INICIO DE SESIÓN CON GOOGLE (nube) ─────────────────────── */
-async function ensureLogin() {
-  if (!CloudSync.available()) return;
-  var user;
-  try { user = await CloudSync.init(); }
-  catch (e) { console.warn('[Cloud] init falló, se sigue sin nube:', e); return; }
-  if (user) return;
-
-  await new Promise(function (resolve) {
-    var overlay = document.createElement('div');
-    overlay.style.cssText =
-      'position:fixed;inset:0;z-index:99998;background:var(--bg);display:flex;flex-direction:column;' +
-      'align-items:center;justify-content:center;gap:16px;padding:32px;text-align:center';
-    overlay.innerHTML =
-      '<div class="sidebar-brand-mark" style="width:60px;height:60px;border-radius:16px;font-size:28px">D</div>' +
-      '<h2 style="font-size:20px;font-weight:800">Diario de Clase</h2>' +
-      '<p class="text-muted" style="font-size:14px;max-width:320px">Entra con tu cuenta de Google para ver tus datos en este dispositivo.</p>' +
-      '<button class="btn btn-primary" id="loginGoogle" style="min-height:48px;min-width:240px">Entrar con Google</button>' +
-      '<p id="loginErr" style="color:var(--danger);font-size:13px;min-height:18px;max-width:320px"></p>' +
-      '<button class="btn btn-ghost btn-sm" id="loginSkip">Continuar sin la nube (solo este dispositivo)</button>';
-    document.body.appendChild(overlay);
-
-    document.getElementById('loginGoogle').onclick = async function () {
-      var btn = this; btn.disabled = true;
-      document.getElementById('loginErr').textContent = '';
-      try {
-        var u = await CloudSync.signIn();
-        if (u) { overlay.remove(); resolve(); return; }
-      } catch (err) {
-        if (err.code !== 'auth/popup-closed-by-user' && err.code !== 'auth/cancelled-popup-request') {
-          document.getElementById('loginErr').textContent = 'No se pudo iniciar sesión: ' + (err.message || err.code);
-        }
-      }
-      btn.disabled = false;
-    };
-    document.getElementById('loginSkip').onclick = function () {
-      CloudSync.skip(); overlay.remove(); resolve();
-    };
-  });
-}
-
-/* ── Sincronización automática en CADA apertura de la app ── */
-async function _autoSyncOnOpen() {
-  try {
-    var url = (await DB.getCfg('sheetsUrl')) || Utils.DEFAULT_SHEETS_URL;
-    if (!url) return null;
-    await DB.setCfg('sheetsUrl', url);
-
-    var r = await SheetsSyncService.autoSync(url);
-    if (r && r.ok && !r.empty) {
-      console.log('[App] Sincronizado automáticamente: ' + r.gruposCount + ' grupos, ' + r.clasesCount + ' clases.');
-      return r;
-    }
-    return null;
-  } catch (err) {
-    console.warn('[App] No se pudo sincronizar automáticamente (se continúa con los datos locales):', err);
-    return null;
-  }
-}
-
 /* ── INIT PRINCIPAL ──────────────────────────────────────────── */
 async function initApp() {
   try {
@@ -348,7 +296,7 @@ async function initApp() {
 
     // 2. Restaurar preferencias
     var theme     = (await DB.getCfg('theme'))           || 'light';
-    var accent    = (await DB.getCfg('colorAccent'))     || 'indigo';
+    var accent    = Utils.normalizeAccent(await DB.getCfg('colorAccent'));
     var collapsed = (await DB.getCfg('sidebarCollapsed')) || false;
 
     document.body.setAttribute('data-theme', theme);
@@ -377,28 +325,14 @@ async function initApp() {
     var ok = await checkPin();
     if (!ok) return;
 
-    // 6.5. Iniciar sesión con Google (nube)
-    await ensureLogin();
-
     // 7. Inicializar notificaciones
     await NotificationsService.init();
 
     // 8. Iniciar reloj
     Clock.start();
 
-    // 8.5. Sincronizar automáticamente cada vez que se abre la app
-    var autoSynced = await _autoSyncOnOpen();
-
     // 9. Navegar a inicio
     await Router.go('home');
-
-    if (autoSynced) {
-      setTimeout(function () {
-        if (typeof Toast !== 'undefined') {
-          Toast.success('✓ Sincronizado (' + autoSynced.gruposCount + ' grupos, ' + autoSynced.clasesCount + ' clases, ' + autoSynced.estudiantesCount + ' estudiantes).');
-        }
-      }, 400);
-    }
 
     // 10. Ocultar splash
     var splash = document.getElementById('splashScreen');
@@ -409,26 +343,6 @@ async function initApp() {
       NotificationsService.syncTaskReminders();
     }, 1500);
 
-    // 12. Sincronización silenciosa cada 5 minutos mientras la app queda abierta
-    setInterval(function () {
-      if (document.hidden) return; // no sincronizar si la pestaña está en segundo plano
-      _autoSyncOnOpen().then(function (r) {
-        if (r && r.ok && !r.empty && typeof Toast !== 'undefined' && Router.currentView !== 'nueva-clase') {
-          Toast.info('↻ Datos actualizados.');
-        }
-      });
-    }, 5 * 60 * 1000);
-
-    // 13. Red de seguridad: si hay cambios sin subir y la pestaña se va a
-    // segundo plano o se cierra, intentar subirlos ya mismo (sin bloquear).
-    document.addEventListener('visibilitychange', function () {
-      if (document.hidden) {
-        DB.isDirty().then(function (dirty) {
-          if (dirty) SheetsSyncService.pushInBackground();
-        });
-      }
-    });
-
     console.log('[App] Iniciada correctamente.');
 
   } catch (err) {
@@ -437,9 +351,9 @@ async function initApp() {
       '<div style="font-family:sans-serif;padding:32px;color:#B3261E;max-width:600px;margin:0 auto">' +
       '<h2 style="margin-bottom:10px">Error al iniciar la aplicación</h2>' +
       '<pre style="font-size:12px;white-space:pre-wrap;background:#fbe9e7;padding:16px;border-radius:8px;overflow:auto">' +
-      (err.stack || err.message || String(err)) + '</pre>' +
+      Utils.esc(err.message || String(err)) + '</pre>' +
       '<p style="margin-top:14px;font-size:13px;color:#555">' +
-      'En Android Studio abre Logcat y filtra por "DiarioClase" para más detalles.</p></div>';
+      'Verifica que el navegador permita guardar datos. No borres sus datos para intentar repararlo.</p></div>';
     console.error('[App] Error en init:', err);
   }
 }

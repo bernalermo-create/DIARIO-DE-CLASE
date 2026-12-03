@@ -185,7 +185,7 @@ var GrupoDetalleView = (function () {
               await ClassesService.toggleDestacado(id);
               allClases = await ClassesService.getByGroup(gid);
               _draw();
-              SheetsSyncService.pushInBackground();
+
             }
             if (act === 'copytask') {
               var source = allClases.find(function (c) { return c.id === id; });
@@ -203,24 +203,11 @@ var GrupoDetalleView = (function () {
               allClases = await ClassesService.getByGroup(gid);
               _draw();
               Toast.success('Registro eliminado.');
-              SheetsSyncService.pushInBackground();
+
             }
           };
         });
       }
-      async function _autoSyncStudentsToSheets() {
-        try {
-          var url = await DB.getCfg('sheetsUrl');
-          if (!url) return;
-          Toast.info('Subiendo a Google Sheets…');
-          var r = await SheetsSyncService.push(url);
-          if (r.ok) Toast.success('✓ Sincronizado con Sheets.');
-          else Toast.warning('No se pudo sincronizar automáticamente: ' + r.error);
-        } catch (err) {
-          console.warn('[Estudiantes] Auto-sync falló:', err);
-        }
-      }
-
       async function _openStudentsModal() {
         var formEl = document.createElement('div');
         var students = await StudentsService.getByGroup(gid);
@@ -274,7 +261,6 @@ var GrupoDetalleView = (function () {
               importPreview = null;
               students = await StudentsService.getByGroup(gid);
               renderBody();
-              _autoSyncStudentsToSheets();
             };
             return;
           }
@@ -305,7 +291,6 @@ var GrupoDetalleView = (function () {
               await StudentsService.remove(btn.dataset.delStudent);
               students = await StudentsService.getByGroup(gid);
               renderBody();
-              _autoSyncStudentsToSheets();
             };
           });
 
@@ -314,7 +299,7 @@ var GrupoDetalleView = (function () {
             var name = newNameEl.value.trim();
             if (!name) return;
             var res = await StudentsService.add(gid, name);
-            if (res.ok) { students = await StudentsService.getByGroup(gid); renderBody(); _autoSyncStudentsToSheets(); }
+            if (res.ok) { students = await StudentsService.getByGroup(gid); renderBody(); }
             else { Toast.error(res.msg || 'No se pudo agregar.'); }
           }
           formEl.querySelector('#stAddOne').onclick = addOne;
@@ -349,7 +334,6 @@ var GrupoDetalleView = (function () {
               await StudentsService.removeAllByGroup(gid);
               students = [];
               renderBody();
-              _autoSyncStudentsToSheets();
             };
           }
         }
@@ -393,7 +377,7 @@ var GrupoDetalleView = (function () {
                 await ClassesService.copyTaskToDate(source, targetGroup, targetFecha);
                 Modal.close();
                 Toast.success('Tarea copiada.');
-                SheetsSyncService.pushInBackground();
+
                 allClases = await ClassesService.getByGroup(gid);
                 lastReal = allClases.find(function (c) { return !+c.cancelada; }) || null;
                 _draw();

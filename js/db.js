@@ -8,7 +8,8 @@
 var DB = (function () {
   'use strict';
 
-  var DB_NAME    = 'diario_clase';
+  var DB_NAME    = 'diario_clase_azul';
+  var STORAGE_PREFIX = 'diario_azul_';
   var DB_VERSION = 1;
   var isNative   = false;
   var _ready     = false;
@@ -114,19 +115,47 @@ var DB = (function () {
 
   /* ─── Fallback localStorage (navegador / desarrollo) ────────── */
   var LS = {
-    _key: function (table) { return 'dcp_' + table; },
+    _key: function (table) { return STORAGE_PREFIX + table; },
+
+    _stateKey: STORAGE_PREFIX + 'estado_local_v3',
+
+    _state: function () {
+      var raw = localStorage.getItem(this._stateKey);
+      if (raw === null) return null;
+      var state = JSON.parse(raw);
+      if (!state || !state.data || !state.prefs || !SYNCED_TABLES.every(function (t) {
+        return Array.isArray(state.data[t]);
+      })) throw new Error('El almacenamiento del Diario no se puede leer.');
+      return state;
+    },
 
     _read: function (table) {
-      try { return JSON.parse(localStorage.getItem(this._key(table)) || '[]'); }
-      catch (e) { return []; }
+      var state = this._state();
+      if (state && SYNCED_TABLES.includes(table)) return state.data[table];
+      var rows = JSON.parse(localStorage.getItem(this._key(table)) || '[]');
+      if (!Array.isArray(rows)) throw new Error('No se pudo leer la sección ' + table + '.');
+      return rows;
     },
 
     _write: function (table, arr) {
-      try {
+      var state = this._state();
+      if (state && SYNCED_TABLES.includes(table)) {
+        state.data[table] = arr;
+        localStorage.setItem(this._stateKey, JSON.stringify(state));
+      } else {
         localStorage.setItem(this._key(table), JSON.stringify(arr));
-        if (!_suppressDirty) this.setCfg('dirtySince', this.getCfg('dirtySince') || new Date().toISOString());
       }
-      catch (e) { console.error('[DB-LS] write error:', e); }
+    },
+
+    _snapshot: function () {
+      var snapshot = { data: {}, prefs: {} };
+      SYNCED_TABLES.forEach(function (t) { snapshot.data[t] = LS._read(t); });
+      ACADEMIC_PREFS.forEach(function (k) { snapshot.prefs[k] = LS.getCfg(k); });
+      return snapshot;
+    },
+
+    _commit: function (state) {
+      localStorage.setItem(this._stateKey, JSON.stringify(state));
     },
 
     async getAll(table) { return this._read(table); },
@@ -156,10 +185,20 @@ var DB = (function () {
     },
 
     getCfg: function (key) {
-      try { return JSON.parse(localStorage.getItem('dcp_cfg_' + key)); } catch (e) { return null; }
+      if (ACADEMIC_PREFS.includes(key)) {
+        var state = this._state();
+        if (state) return state.prefs[key] ?? null;
+      }
+      return JSON.parse(localStorage.getItem(STORAGE_PREFIX + 'cfg_' + key));
     },
     setCfg: function (key, value) {
-      try { localStorage.setItem('dcp_cfg_' + key, JSON.stringify(value)); } catch (e) {}
+      var state = ACADEMIC_PREFS.includes(key) ? this._state() : null;
+      if (state) {
+        state.prefs[key] = value;
+        this._commit(state);
+      } else {
+        localStorage.setItem(STORAGE_PREFIX + 'cfg_' + key, JSON.stringify(value));
+      }
     }
   };
 
@@ -175,6 +214,7 @@ var DB = (function () {
   }
 
   var SYNCED_TABLES = ['grupos', 'clases', 'horario', 'estudiantes'];
+  var ACADEMIC_PREFS = ['academicPeriods', 'scheduleMode', 'cycleDays', 'cycleAutoMode', 'cycleAnchor', 'cycleCurrentDay'];
   var TOMBSTONE_TTL_MS = 90 * 24 * 3600 * 1000;
 
   /** Marca "hay cambios sin subir" también en modo nativo (el fallback LS ya lo hace en _write). */
@@ -189,6 +229,10 @@ var DB = (function () {
   /* ─── API pública ────────────────────────────────────────────── */
   return {
     ready: false,
+
+    ownsBrowserStorageKey(key) {
+      return typeof key === 'string' && key.startsWith(STORAGE_PREFIX);
+    },
 
     /** Inicializa la BD. Llamar antes de cualquier operación. */
     async init() {
@@ -210,7 +254,12 @@ var DB = (function () {
           console.warn('[DB] SQLite falló, usando localStorage:', e);
           isNative = false;
         }
-      } else {
+      }
+      if (!isNative) {
+        // Probar escritura sin tocar tablas ni ocultar un bloqueo del navegador.
+        var probe = STORAGE_PREFIX + 'prueba_' + Math.random().toString(36).slice(2);
+        localStorage.setItem(probe, '1');
+        localStorage.removeItem(probe);
         console.log('[DB] Usando localStorage (modo navegador).');
       }
 
@@ -229,7 +278,7 @@ var DB = (function () {
         var col = orderBy.split(' ')[0];
         var dir = orderBy.includes('DESC') ? -1 : 1;
         rows = rows.slice().sort(function (a, b) {
-          return a[col] < b[col] ? -dir : dir;
+          return a[col] === b[col] ? 0 : (a[col] < b[col] ? -dir : dir);
         });
       }
       return rows;
@@ -258,7 +307,7 @@ var DB = (function () {
         var col = orderBy.split(' ')[0];
         var dir = orderBy.includes('DESC') ? -1 : 1;
         rows = rows.slice().sort(function (a, b) {
-          return a[col] < b[col] ? -dir : dir;
+          return a[col] === b[col] ? 0 : (a[col] < b[col] ? -dir : dir);
         });
       }
       return rows;
@@ -278,9 +327,49 @@ var DB = (function () {
       return LS.upsert(table, record);
     },
 
+    /** Guarda un lote en una sola escritura; ningún registro se aplica a medias. */
+    async upsertBatch(table, records) {
+      if (isNative) throw new Error('Esta edición del Diario es para navegador.');
+      var rows = new Map(LS._read(table).map(function (r) { return [r.id, r]; }));
+      records.forEach(function (r) { rows.set(r.id, r); });
+      LS._write(table, Array.from(rows.values()));
+    },
+
+    /** Actualiza registros relacionados de forma indivisible en la edición local. */
+    async updateLocal(transform, keepPrevious) {
+      if (isNative) throw new Error('Esta edición del Diario es para navegador.');
+      var previous = LS._snapshot();
+      var current = LS._state();
+      var next = { data: Object.assign({}, previous.data), prefs: Object.assign({}, previous.prefs) };
+      transform(next);
+      var recovery = keepPrevious ? previous : current && current.recovery;
+      if (recovery && (keepPrevious ? SYNCED_TABLES.some(function (t) { return previous.data[t].length; }) : true)) {
+        next.recovery = recovery;
+      }
+      LS._commit(next); // si falla, la edición anterior sigue intacta; no se escriben borrados de sincronización
+      // Se mantienen las claves anteriores como copia de compatibilidad; no se usan para las lecturas de v3.
+    },
+
+    async readAcademicPreferences() {
+      var prefs = {};
+      for (var k of ACADEMIC_PREFS) prefs[k] = await this.getCfg(k);
+      return prefs;
+    },
+
+    async hasRecovery() {
+      var state = isNative ? null : LS._state();
+      return !!(state && state.recovery);
+    },
+
+    async restorePrevious() {
+      var state = isNative ? null : LS._state();
+      if (!state || !state.recovery) return false;
+      LS._commit(state.recovery);
+      return true;
+    },
+
     /** Elimina un registro por id. */
     async remove(table, id) {
-      await this.addTombstones(table, [id]);
       if (isNative) {
         await Native.run('DELETE FROM ' + table + ' WHERE id = ?', [id]);
         await markDirtyNative();
@@ -370,52 +459,20 @@ var DB = (function () {
       return { grupos, clases, horario, estudiantes };
     },
 
-    /* ── Importar respaldo completo (solo toca las tablas presentes en el payload) ──
-       Antes de reemplazar guarda una copia de lo actual (cfg 'preImportBackup') y,
-       si algo falla a la mitad, restaura esa copia.
-       opts.recordDeletions: lo que existía y ya no viene en el payload se registra
-       como borrado (para importaciones manuales de respaldo). */
+    /* Las secciones omitidas se conservan. Validar y decidir en la capa de respaldo. */
     async importAll(payload, opts) {
       opts = opts || {};
-      var self     = this;
-      var tables   = SYNCED_TABLES.filter(function (t) { return payload.hasOwnProperty(t); });
-      var snapshot = await this.exportAll();
-
-      if (opts.recordDeletions) {
-        for (var t of tables) {
-          var keep = {};
-          (payload[t] || []).forEach(function (r) { keep[r.id] = true; });
-          await this.addTombstones(t, snapshot[t].filter(function (r) { return !keep[r.id]; }).map(function (r) { return r.id; }));
-        }
-      }
-
-      async function replace(data) {
-        for (var tb of tables) {
-          var rows = data[tb] || [];
-          if (isNative) {
-            await self.clearTable(tb);
-            for (var r of rows) await self.upsert(tb, r);
-          } else {
-            LS._write(tb, rows.slice()); // una sola escritura por tabla
+      await this.updateLocal(function (state) {
+        SYNCED_TABLES.forEach(function (t) {
+          if (Object.prototype.hasOwnProperty.call(payload, t)) {
+            if (!Array.isArray(payload[t])) throw new Error('Sección no válida: ' + t);
+            state.data[t] = payload[t];
           }
-        }
-      }
-
-      var wasSuppressed = _suppressDirty;
-      _suppressDirty = true;
-      try {
-        try { await replace(payload); }
-        catch (e) {
-          try { await replace(snapshot); } catch (e2) { console.error('[DB] No se pudo restaurar tras fallo de importación:', e2); }
-          throw e;
-        }
-      } finally {
-        _suppressDirty = wasSuppressed;
-      }
-
-      if (SYNCED_TABLES.some(function (t) { return snapshot[t].length; })) {
-        await this.setCfg('preImportBackup', { at: new Date().toISOString(), data: snapshot });
-      }
+        });
+        if (opts.prefs) ACADEMIC_PREFS.forEach(function (k) {
+          if (Object.prototype.hasOwnProperty.call(opts.prefs, k)) state.prefs[k] = opts.prefs[k];
+        });
+      }, true);
     }
   };
 })();

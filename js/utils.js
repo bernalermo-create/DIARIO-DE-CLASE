@@ -15,14 +15,15 @@ var Utils = (function () {
   ];
   var DURATION_PRESETS = [45, 50, 55, 60, 90, 120];
   var GROUP_ICONS = ['📘','📐','🧪','🔬','🧬','🌍','🎨','🎵','💻','⚽','📊','🧮','🏛️','🗣️','🎭','⚗️','📚','🌐','✏️','🌱','🧑‍🍳','⚖️','🏥','🎬'];
-  var DEFAULT_SHEETS_URL = 'https://script.google.com/macros/s/AKfycbzmHHv_1rvoQNjTNY4nTI0lNBZh0mITHihigLt2-CvAP5rBd_vNKRKlsNc5jMnqtYyX/exec';
 
   return {
     DAYS_L: DAYS_L,
+    normalizeAccent: function (id) {
+      return ['blue', 'indigo', 'rose', 'orange'].includes(id) ? id : 'blue';
+    },
     GROUP_COLORS: GROUP_COLORS,
     GROUP_ICONS: GROUP_ICONS,
     DURATION_PRESETS: DURATION_PRESETS,
-    DEFAULT_SHEETS_URL: DEFAULT_SHEETS_URL,
 
     /** Hash del PIN: SHA-256 con sal aleatoria ("sha256$sal$hex"). Sin crypto.subtle cae al formato Base64 anterior. */
     hashPin: async function (pin) {
