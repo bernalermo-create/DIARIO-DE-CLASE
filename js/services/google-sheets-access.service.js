@@ -5,15 +5,25 @@ var GoogleSheetsAccess = (function () {
   var loaded;
   var access;
 
-  function loadScript(src) {
+  function loadScript(src, label) {
     return new Promise(function (resolve, reject) {
       var script = document.createElement('script');
+      function failure(message) {
+        clearTimeout(timer);
+        script.remove();
+        reject(new Error(message));
+      }
+      var timer = setTimeout(function () {
+        failure(label + ' tardó demasiado en responder.');
+      }, 15000);
       script.src = src;
       script.async = true;
-      script.onload = resolve;
+      script.onload = function () {
+        clearTimeout(timer);
+        resolve();
+      };
       script.onerror = function () {
-        script.remove();
-        reject(new Error('No se pudieron cargar los servicios de Google. Revisa la conexión.'));
+        failure('El navegador no pudo cargar ' + label + '.');
       };
       document.head.appendChild(script);
     });
@@ -25,8 +35,8 @@ var GoogleSheetsAccess = (function () {
     }
     if (!loaded) {
       loaded = Promise.all([
-        window.google?.accounts?.oauth2 ? null : loadScript('https://accounts.google.com/gsi/client'),
-        window.gapi ? null : loadScript('https://apis.google.com/js/api.js')
+        window.google?.accounts?.oauth2 ? null : loadScript('https://accounts.google.com/gsi/client', 'el inicio de sesión de Google'),
+        window.gapi ? null : loadScript('https://apis.google.com/js/api.js', 'la biblioteca de Google Picker')
       ]).then(function () {
         return new Promise(function (resolve, reject) {
           gapi.load('picker', {
