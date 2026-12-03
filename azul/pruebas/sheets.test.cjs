@@ -38,10 +38,16 @@ function copyWorkbook() {
       const names = url.searchParams.getAll('ranges').map(range => range.slice(1, -1));
       return response({ valueRanges: names.map(name => ({ values: structuredClone(state.tabs.get(name).values) })) });
     }
-    if (options.method === 'GET') return response({
-      properties: { title: 'Copia de pruebas' },
-      sheets: [...state.tabs.values()].map(tab => ({ properties: structuredClone(tab.properties) }))
-    });
+    if (options.method === 'GET') {
+      const fields = 'properties(title),sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))';
+      if (url.searchParams.get('fields') !== fields) {
+        return response({ error: { status: 'INVALID_ARGUMENT', message: 'Invalid fields selection' } }, 400);
+      }
+      return response({
+        properties: { title: 'Copia de pruebas' },
+        sheets: [...state.tabs.values()].map(tab => ({ properties: structuredClone(tab.properties) }))
+      });
+    }
     await state.beforeBatch?.();
     if (state.broken) return response({}, 503);
     const { requests } = JSON.parse(options.body);

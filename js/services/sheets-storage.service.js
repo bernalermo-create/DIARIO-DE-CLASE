@@ -187,7 +187,10 @@ var SheetsStorage = (function () {
   }
 
   async function read(file, token) {
-    var workbook = await request(file, token, '?fields=properties(title),sheets(properties(sheetId,title,gridProperties)');
+    var metadata = new URLSearchParams({
+      fields: 'properties(title),sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))'
+    });
+    var workbook = await request(file, token, '?' + metadata);
     var sheets = workbook.sheets.map(function (sheet) { return sheet.properties; });
     var journal = sheets.find(function (sheet) { return sheet.title === TAB; });
     var names = journal ? [TAB] : LEGACY.filter(function (title) { return sheets.some(function (sheet) { return sheet.title === title; }); });
