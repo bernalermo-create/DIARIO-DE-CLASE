@@ -1,7 +1,7 @@
-# Diario de Clase
+# Diario de Clase 2.0 · Azul
 
 App web para que un docente del Colegio Miguel de Cervantes Saavedra I.E.D. (Bogotá)
-lleve su diario de clase: grupos, registro de clases, tareas, asistencia (parcial),
+lleve su diario de clase: grupos, registro de clases, tareas, bitácora,
 horario semanal o por ciclo rotativo, y sincronización con Google Sheets.
 
 Vanilla HTML/CSS/JS, sin frameworks ni build step. Ver `../AI_CONTEXT.md` para el
@@ -19,10 +19,8 @@ npx serve .
 
 ## Sincronización con Google Sheets
 
-La app viene pre-configurada para sincronizar con una hoja de Google ya vinculada
-(ver Configuración → Google Sheets dentro de la app). El backend es
-`../sync-diario-clase.gs`, que debe estar pegado y desplegado como Web App en
-[script.google.com](https://script.google.com).
+En **Configuración → Google Sheets**, autoriza a Google y elige el archivo
+del Diario. Sigue la [guía de configuración y prueba con una copia](GOOGLE-SHEETS.md).
 
 ## Estructura
 

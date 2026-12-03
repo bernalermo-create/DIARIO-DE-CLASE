@@ -150,7 +150,7 @@ var DB = (function () {
     _snapshot: function () {
       var snapshot = { data: {}, prefs: {} };
       SYNCED_TABLES.forEach(function (t) { snapshot.data[t] = LS._read(t); });
-      ACADEMIC_PREFS.forEach(function (k) { snapshot.prefs[k] = LS.getCfg(k); });
+      STATE_PREFS.forEach(function (k) { snapshot.prefs[k] = LS.getCfg(k); });
       return snapshot;
     },
 
@@ -185,14 +185,14 @@ var DB = (function () {
     },
 
     getCfg: function (key) {
-      if (ACADEMIC_PREFS.includes(key)) {
+      if (STATE_PREFS.includes(key)) {
         var state = this._state();
         if (state) return state.prefs[key] ?? null;
       }
       return JSON.parse(localStorage.getItem(STORAGE_PREFIX + 'cfg_' + key));
     },
     setCfg: function (key, value) {
-      var state = ACADEMIC_PREFS.includes(key) ? this._state() : null;
+      var state = STATE_PREFS.includes(key) ? this._state() : null;
       if (state) {
         state.prefs[key] = value;
         this._commit(state);
@@ -215,6 +215,7 @@ var DB = (function () {
 
   var SYNCED_TABLES = ['grupos', 'clases', 'horario', 'estudiantes'];
   var ACADEMIC_PREFS = ['academicPeriods', 'scheduleMode', 'cycleDays', 'cycleAutoMode', 'cycleAnchor', 'cycleCurrentDay'];
+  var STATE_PREFS = ACADEMIC_PREFS.concat('sheetsCheckpoint');
   var TOMBSTONE_TTL_MS = 90 * 24 * 3600 * 1000;
 
   /** Marca "hay cambios sin subir" también en modo nativo (el fallback LS ya lo hace en _write). */

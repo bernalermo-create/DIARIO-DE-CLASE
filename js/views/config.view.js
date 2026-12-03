@@ -41,7 +41,7 @@ var ConfigView = (function () {
         /* ── Almacenamiento ── */
         '<div class="card mt-3">' +
           '<h3 class="section-title">💾 Edición local · Sin conexión</h3>' +
-          '<p class="text-sm text-muted">No se inicia sesión ni se envían datos. Usa siempre el mismo navegador, perfil y dirección. No uses incógnito.</p>' +
+          '<p class="text-sm text-muted">El Diario guarda tus registros en este navegador. Usa el mismo perfil y dirección para seguir trabajando.</p>' +
           '<p class="text-sm text-muted">Usado: ' + info.usedLabel + ' de ~5 MB (' + info.pct + '%)</p>' +
           '<div style="background:var(--border);border-radius:var(--r-full);height:8px;margin-top:10px;overflow:hidden">' +
             '<div style="width:' + Math.min(info.pct, 100) + '%;background:var(--primary);height:100%;transition:width .4s"></div>' +
@@ -59,6 +59,8 @@ var ConfigView = (function () {
           '</div>' +
           (canRecover ? '<button class="btn btn-secondary mt-3" id="btnRecover">Deshacer la última restauración o borrado</button>' : '') +
         '</div>' +
+
+        SheetsSettingsView.content() +
 
         /* ── Periodos académicos ── */
         '<div class="card mt-3">' +
@@ -125,6 +127,10 @@ var ConfigView = (function () {
       }
 
       /* ── Handlers ── */
+      SheetsSettingsView.mount(container).catch(function () {
+        var status = container.querySelector('#sheetsStatus');
+        if (status) status.textContent = 'No se pudo leer la configuración de Google Sheets.';
+      });
 
       // Exportar JSON
       document.getElementById('btnExportJSON').onclick = async function () {

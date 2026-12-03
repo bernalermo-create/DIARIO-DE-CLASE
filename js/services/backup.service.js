@@ -142,6 +142,8 @@ var BackupService = (function () {
   }
 
   return {
+    validateRecords: validRows,
+
     async exportJSON() {
       try {
         var data = await DB.exportAll();
