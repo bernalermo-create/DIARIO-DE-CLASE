@@ -25,6 +25,7 @@ function copyWorkbook() {
     writes: 0,
     broken: false,
     lostReply: false,
+    rejectWrite: null,
     beforeBatch: null
   };
   const response = (data, status = 200) => ({ ok: status === 200, status, json: async () => data });
@@ -44,6 +45,10 @@ function copyWorkbook() {
     await state.beforeBatch?.();
     if (state.broken) return response({}, 503);
     const { requests } = JSON.parse(options.body);
+    if (state.rejectWrite) {
+      const index = requests.findIndex(req => Object.hasOwn(req, state.rejectWrite));
+      return response({ error: { status: 'INVALID_ARGUMENT', message: 'Invalid requests[' + index + ']: Estudiante ficticio' } }, 400);
+    }
     const tabs = structuredClone(state.tabs);
     const guards = new Set(state.guards);
     for (const command of requests) {
@@ -52,10 +57,14 @@ function copyWorkbook() {
         if (tabs.has(props.title)) return response({}, 400);
         tabs.set(props.title, { values: [], properties: props });
       }
-      if (command.addNamedRange) {
-        const id = command.addNamedRange.namedRange.namedRangeId;
-        if (guards.has(id)) return response({}, 400);
-        guards.add(id);
+      assert.equal(Object.hasOwn(command, 'addNamedRange'), false);
+      if (command.createDeveloperMetadata) {
+        const meta = command.createDeveloperMetadata.developerMetadata;
+        assert.ok(Number.isInteger(meta.metadataId) && meta.metadataId > 0 && meta.metadataId <= 2147483647);
+        assert.equal(meta.visibility, 'DOCUMENT');
+        assert.ok([...tabs.values()].some(tab => tab.properties.sheetId === meta.location.sheetId));
+        if (guards.has(meta.metadataId)) return response({}, 400);
+        guards.add(meta.metadataId);
       }
       if (command.updateCells) {
         const { range, rows } = command.updateCells;
@@ -208,6 +217,20 @@ test('una falla de Google deja intacto el navegador y solo se escribe después d
   await assert.rejects(a.apply(preview), /HTTP 503/);
   assert.equal((await a.db.exportAll()).grupos.length, 0);
   assert.equal(book.writes, 0);
+});
+
+test('un rechazo 400 distingue la operación y omite los datos que Google devuelva', async () => {
+  const book = copyWorkbook();
+  const a = await device(book);
+  const preview = await a.preview();
+  book.rejectWrite = 'updateCells';
+  await assert.rejects(a.apply(preview), error => {
+    assert.match(error.message, /guardar los registros de Azul \(HTTP 400 · INVALID_ARGUMENT\)/);
+    assert.doesNotMatch(error.message, /Estudiante ficticio/);
+    return true;
+  });
+  assert.equal(book.writes, 0);
+  assert.equal((await a.db.exportAll()).grupos.length, 0);
 });
 
 test('una hoja antigua sin IDs se rechaza antes de cualquier escritura', async () => {

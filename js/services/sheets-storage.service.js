@@ -7,6 +7,7 @@ var SheetsStorage = (function () {
   var LEGACY = ['Grupos', 'Clases', 'Horario', 'Estudiantes', 'Eliminados'];
   var IDENTIFIER = /^[\w.:-]{1,120}$/;
   var HEADER = ['Sección', 'ID', 'Eliminado en', 'Registro JSON'];
+  var VERSION_ID_BASE = 1925000000;
 
   function validId(id) {
     return typeof id === 'string' && IDENTIFIER.test(id) && !['constructor', 'prototype', '__proto__'].includes(id);
@@ -146,6 +147,22 @@ var SheetsStorage = (function () {
     };
   }
 
+  async function rejectedRequest(response, suffix, body) {
+    var errorBody = (await response.json().catch(function () { return null; }))?.error;
+    var failure = typeof errorBody?.message === 'string' && errorBody.message.match(/\brequests\[(\d+)\]/i);
+    var operation = failure && Object.keys(body?.requests?.[Number(failure[1])] || {})[0];
+    var readStage = suffix.startsWith('/values:batchGet') ? 'leer los registros' : 'identificar las pestañas';
+    var stages = {
+      addSheet: 'crear la pestaña de Azul',
+      appendDimension: 'ampliar la pestaña de Azul',
+      createDeveloperMetadata: 'proteger la versión de la escritura',
+      updateCells: 'guardar los registros de Azul'
+    };
+    var stage = body ? stages[operation] || 'guardar la sincronización' : readStage;
+    var status = /^[A-Z][A-Z0-9_]{1,40}$/.test(errorBody?.status || '') ? ' · ' + errorBody.status : '';
+    return 'Google Sheets rechazó la solicitud al ' + stage + ' (HTTP 400' + status + ').';
+  }
+
   async function request(file, token, suffix, body) {
     var response = await fetch('https://sheets.googleapis.com/v4/spreadsheets/' + encodeURIComponent(file) + suffix, {
       method: body ? 'POST' : 'GET',
@@ -155,13 +172,14 @@ var SheetsStorage = (function () {
     });
     if (!response.ok) {
       var msg = {
-        400: 'Sheets rechazó la operación. Vuelve a revisar la hoja antes de reintentar.',
         401: 'La autorización caducó. Autoriza a Google y vuelve a revisar.',
         403: 'Sheets denegó el acceso. Revisa los permisos del archivo y que la API de Google Sheets esté habilitada.',
         404: 'Google Sheets no encontró el archivo. Selecciónalo de nuevo.',
         429: 'Sheets recibió demasiadas solicitudes. Espera un momento y vuelve a revisar.'
       };
-      var error = new Error(msg[response.status] || 'Google Sheets no completó la operación (HTTP ' + response.status + ').');
+      var explanation = response.status === 400 ? await rejectedRequest(response, suffix, body) :
+        msg[response.status] || 'Google Sheets no completó la operación (HTTP ' + response.status + ').';
+      var error = new Error(explanation);
       error.status = response.status;
       throw error;
     }
@@ -209,12 +227,13 @@ var SheetsStorage = (function () {
         if (needed > length) requests.push({ appendDimension: { sheetId: sheetId, dimension: dimension, length: needed - length } });
       }
     }
-    // El ID del rango se repite si otro navegador intenta escribir la misma versión.
-    // Google rechaza todo el lote en ese caso, incluida cualquier escritura de celdas.
-    var marker = 'Azul_sync_' + base.version;
-    requests.push({ addNamedRange: { namedRange: {
-      namedRangeId: marker, name: marker,
-      range: { sheetId: sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 1 }
+    // Dos intentos sobre la misma versión utilizan el mismo ID. Sheets rechaza
+    // un ID de metadatos repetido y revierte todo ese lote.
+    var revisionId = VERSION_ID_BASE + base.version;
+    if (!Number.isSafeInteger(revisionId) || revisionId > 2147483647) throw new Error('Versión de sincronización fuera del rango admitido.');
+    requests.push({ createDeveloperMetadata: { developerMetadata: {
+      metadataId: revisionId, metadataKey: 'DiarioDeClaseAzulRevision', metadataValue: String(base.version),
+      location: { sheetId: sheetId }, visibility: 'DOCUMENT'
     } } });
     requests.push({ updateCells: {
       range: { sheetId: sheetId, startRowIndex: 0, endRowIndex: height, startColumnIndex: 0,
