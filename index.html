@@ -32,6 +32,10 @@
   <!-- Área principal -->
   <div class="app-main">
     <header id="topbar" class="topbar"></header>
+    <aside class="sheets-auto-notice" id="sheetsAutoNotice" hidden>
+      <span id="sheetsAutoStatus" role="status"></span>
+      <button type="button" class="btn btn-secondary btn-sm" id="sheetsAutoAuthorize" hidden>Autorizar Google</button>
+    </aside>
     <main id="appContent" class="app-content">
       <!-- Pantalla de carga inicial -->
       <div class="splash-screen" id="splashScreen">
@@ -66,6 +70,7 @@
 <script src="js/services/google-sheets-access.service.js"></script>
 <script src="js/services/sheets-storage.service.js"></script>
 <script src="js/services/sheets-sync.service.js"></script>
+<script src="js/services/sheets-auto-sync.service.js"></script>
 <script src="js/services/export.service.js"></script>
 <script src="js/services/notifications.service.js"></script>
 <script src="js/services/draft.service.js"></script>

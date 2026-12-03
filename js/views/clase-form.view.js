@@ -339,6 +339,7 @@ var ClaseFormView = (function () {
           var res = await ClassesService.save(saveData, selectedSiblings());
           if (!res.ok) { Toast.error(res.msg); return; }
           stored=true;
+          SheetsAutoSync.schedule();
           if (canWriteDraft) {
             try { await DraftService.clear(); }
             catch (_) { Toast.warning('La clase se guardó. No se pudo limpiar el borrador.'); }

@@ -22,6 +22,7 @@ function copyWorkbook() {
       values, properties: { title: name, sheetId: index, gridProperties: { rowCount: 20, columnCount: 20 } }
     }])),
     guards: new Set(),
+    reads: 0,
     writes: 0,
     broken: false,
     lostReply: false,
@@ -39,6 +40,7 @@ function copyWorkbook() {
       return response({ valueRanges: names.map(name => ({ values: structuredClone(state.tabs.get(name).values) })) });
     }
     if (options.method === 'GET') {
+      state.reads++;
       const fields = 'properties(title),sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)))';
       if (url.searchParams.get('fields') !== fields) {
         return response({ error: { status: 'INVALID_ARGUMENT', message: 'Invalid fields selection' } }, 400);
@@ -92,10 +94,26 @@ function copyWorkbook() {
   return state;
 }
 
-async function device(book) {
+async function device(book, authorized = true) {
   const values = new Map();
+  const queue = [];
+  const events = new Map();
+  const notices = [];
+  const document = { visibilityState: 'visible', addEventListener: (name, handler) => events.set(name, handler) };
+  const navigator = { onLine: true };
+  let downloaded = 0;
+  let prompts = 0;
+  const token = 'token-de-prueba';
   const context = vm.createContext({
-    window: {}, localStorage: {
+    window: { addEventListener: (name, handler) => events.set(name, handler) },
+    document, navigator, setTimeout: callback => queue.push(callback),
+    GoogleSheetsAccess: {
+      activeToken: () => authorized ? token : null,
+      load: async () => {},
+      token: async () => { prompts++; authorized = true; return token; },
+      clearToken: () => { authorized = false; }
+    },
+    localStorage: {
       getItem: key => values.get(key) ?? null,
       setItem: (key, value) => values.set(key, String(value)),
       removeItem: key => values.delete(key)
@@ -103,16 +121,33 @@ async function device(book) {
     console: { log() {} }, crypto: webcrypto, TextEncoder, URLSearchParams, AbortSignal,
     fetch: book.fetch
   });
-  for (const file of ['db', 'utils', 'services/backup.service', 'services/sheets-storage.service', 'services/sheets-sync.service']) {
+  for (const file of ['db', 'utils', 'services/backup.service', 'services/sheets-storage.service', 'services/sheets-sync.service',
+    'services/sheets-auto-sync.service']) {
     vm.runInContext(readFileSync(path.join(root, file + '.js'), 'utf8'), context, { filename: file });
   }
-  const { DB, SheetsSync } = context;
+  const { DB, SheetsSync, SheetsAutoSync } = context;
   await DB.init();
-  const token = 'token-de-prueba';
+  const file = { id: copyId, name: 'Copia de pruebas' };
+  const settings = { clientId: 'cliente-ficticio' };
   return {
     db: DB,
     preview: () => SheetsSync.preview(copyId, token),
-    apply: preview => SheetsSync.apply(preview, token)
+    apply: preview => SheetsSync.apply(preview, token),
+    setupAuto: async () => {
+      await DB.setCfg('sheetsSelectedFile', file);
+      await DB.setCfg('sheetsGoogleSettings', settings);
+      await SheetsAutoSync.setEnabled(file, settings, true);
+    },
+    start: () => SheetsAutoSync.start((message, auth) => notices.push({ message, auth }), () => downloaded++),
+    schedule: SheetsAutoSync.schedule,
+    authorize: SheetsAutoSync.authorize,
+    fire: event => events.get(event)(),
+    document, navigator, notices,
+    downloaded: () => downloaded,
+    prompts: () => prompts,
+    flush: async () => {
+      while (queue.length) await queue.shift()();
+    }
   };
 }
 
@@ -253,4 +288,87 @@ test('un registro idéntico con ID distinto requiere revisión en el primer enla
   await a.db.upsert('grupos', { id: 'grupo-duplicado', nombre: 'Grupo 9', asignatura: 'Ciencias', grado: '9' });
   await assert.rejects(a.preview(), /identificadores distintos/);
   assert.equal(book.writes, 0);
+});
+
+test('guardar una clase y volver al Diario sincroniza la copia una sola vez', async () => {
+  const book = copyWorkbook();
+  const computer = await device(book);
+  const phone = await device(book);
+  await computer.apply(await computer.preview());
+  await phone.apply(await phone.preview());
+  await computer.setupAuto();
+  await phone.setupAuto();
+  computer.start();
+  phone.start();
+  await computer.flush();
+  await phone.flush();
+  assert.equal(book.writes, 1);
+
+  await computer.db.upsert('clases', sampleClass('clase-automatica', 'Clase automática ficticia'));
+  computer.schedule();
+  computer.schedule();
+  await computer.flush();
+  assert.match(computer.notices.at(-1).message, /1 enviados y 0 recibidos/);
+  assert.equal(book.writes, 2);
+  phone.fire('visibilitychange');
+  await phone.flush();
+  assert.match(phone.notices.at(-1).message, /0 enviados y 1 recibidos/);
+  assert.equal(phone.downloaded(), 1);
+  assert.equal((await phone.db.getById('clases', 'clase-automatica')).tema, 'Clase automática ficticia');
+  phone.fire('pageshow');
+  await phone.flush();
+  assert.match(phone.notices.at(-1).message, /al día/);
+  assert.equal(book.writes, 2);
+  assert.equal((await phone.db.getAll('clases')).length, 2);
+  for (const [title, rows] of Object.entries(legacy)) assert.deepEqual(book.tabs.get(title).values, rows);
+});
+
+test('una sesión nueva pide autorización y una conexión recuperada envía lo pendiente', async () => {
+  const book = copyWorkbook();
+  const a = await device(book, false);
+  await a.apply(await a.preview());
+  await a.setupAuto();
+  const reads = book.reads;
+  a.start();
+  await a.flush();
+  assert.equal(a.notices.at(-1).auth, true);
+  assert.equal(a.prompts(), 0);
+  assert.equal(book.reads, reads);
+  a.navigator.onLine = false;
+  await a.db.upsert('clases', sampleClass('clase-sin-red', 'Guardada sin internet'));
+  a.schedule();
+  await a.flush();
+  assert.match(a.notices.at(-1).message, /sin conexión/);
+  assert.equal(book.writes, 1);
+  a.navigator.onLine = true;
+  a.fire('online');
+  await a.flush();
+  await a.authorize();
+  await a.flush();
+  assert.equal(a.prompts(), 1);
+  assert.equal(book.writes, 2);
+});
+
+test('un borrado queda para revisión y cambiar de archivo no transfiere datos automáticamente', async () => {
+  const book = copyWorkbook();
+  const a = await device(book);
+  await assert.rejects(a.setupAuto(), /primero una sincronización manual/);
+  await a.apply(await a.preview());
+  await a.setupAuto();
+  a.start();
+  await a.flush();
+  await a.db.remove('clases', 'clase-1');
+  await a.db.upsert('clases', sampleClass('pendiente', 'En espera de revisión'));
+  a.schedule();
+  await a.flush();
+  assert.match(a.notices.at(-1).message, /revisión manual/);
+  assert.equal(book.writes, 1);
+
+  const reads = book.reads;
+  await a.db.setCfg('sheetsSelectedFile', { id: 'archivo_distinto', name: 'Otro archivo' });
+  a.schedule();
+  await a.flush();
+  assert.equal(book.reads, reads);
+  assert.equal(book.writes, 1);
+  assert.equal(a.notices.at(-1).message, '');
 });
